@@ -1,0 +1,13 @@
+const assert=require('node:assert/strict');const {plan}=require('../combat-rules.js');
+const state={turn:6,players:Array.from({length:4},()=>({life:40,poison:0})),commanderDamage:{}};
+const body={op:1,cid:'a',born:5,keywords:'',blockerOnly:false,power:6,toughness:6};
+assert.equal(plan(state,[body,{...body,cid:'b'}],1).length,2,'all big creatures attack');
+assert.equal(plan(state,[{...body,goaded:true,blockerOnly:true}],1)[0].defender,2,'goad overrides blocker and targets another opponent');
+assert.equal(plan(state,[{...body,blockerOnly:true}],1).length,0,'ordinary dork stays back');
+for(const patch of [{tapped:true},{cannotAttack:true},{keywords:'Defender'},{born:6}])assert.equal(plan(state,[{...body,...patch}],1).length,0,'unable creature does not attack');
+assert.equal(plan(state,[{...body,born:6,keywords:'Haste'}],1).length,1,'haste bypasses sickness');
+assert.equal(plan(state,[{...body,born:6,combatReadyRound:6}],1).length,1,'creature controlled before opponent turn can attack');
+assert.equal(plan(state,[{...body,keywords:'Vigilance'}],1)[0].taps,false);
+state.players[2].life=0;state.commanderDamage[3]={'1':21};assert.equal(plan(state,[{...body,goaded:true}],1)[0].defender,0,'goad attacks you in heads-up');
+state.players[1].poison=10;assert.equal(plan(state,[body],1).length,0,'eliminated controller does not attack');
+console.log('Combat checks passed: multiple attackers, goad targets, blocker override, sickness, haste, tapping, vigilance and elimination.');
