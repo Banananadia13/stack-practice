@@ -78,8 +78,8 @@ const Table = (() => {
       if(card.xy)locked.push(card);
       else rows[card.row].push(card);
     }
-    const scale=Math.max(1,Math.min(w-12,Math.round(Math.max(164,Math.min(232,h/3-10))*size)));
-    const step=scale+10, cols=Math.max(2,Math.floor(w*2/step));
+    const scale=Math.max(1,Math.min(w-12,baseSize(h)*size));
+    const step=scale+Math.min(10,scale*.08), cols=Math.max(2,Math.floor(w*2/step));
     const lines=rows.map(row=>Math.ceil(row.length/cols));
     // Keep the familiar three bands when there's room. On a short screen
     // avoid scrolling through empty space to reach the first land.
@@ -116,7 +116,45 @@ const Table = (() => {
     });
     return {positions,scale,width,height,step};
   }
-  return {parse,shuffle,game,zone,move,mull,next,zones,rowFor,layout};
+  const baseSize=h=>Math.max(164,Math.min(232,h/3-10));
+  function fit(items,w,h,size=1){
+    const positions=new Map(),width=w,height=h;
+    if(!items.length)return layout(items,w,h,1);
+    // A custom arrangement is a single drawing. Fit its occupied bounds and
+    // keep the inverse transform for dragging without rewriting saved pins.
+    if(items.some(c=>c.xy)){
+      const board=layout(items,w,h,size);
+      const pts=[...board.positions.values()];
+      const xs=pts.map(p=>p[0]),ys=pts.map(p=>p[1]);
+      const left=Math.min(...xs)-board.step/2,top=Math.min(...ys)-board.step/2;
+      const spanX=Math.max(...xs)+board.step/2-left,spanY=Math.max(...ys)+board.step/2-top;
+      const k=Math.min(w/spanX,h/spanY,2*baseSize(h)/board.scale);
+      const ox=(w-spanX*k)/2-left*k,oy=(h-spanY*k)/2-top*k;
+      for(const [id,[x,y]] of board.positions)positions.set(id,[ox+x*k,oy+y*k]);
+      return {positions,width,height,step:board.step*k,scale:board.scale*k,ox,oy};
+    }
+    // Find the largest square slots that keep each type in its own band.
+    // Reserve the same space tapped and untapped to avoid shifts mid-turn.
+    const rows=[[],[],[]];
+    items.forEach(c=>rows[c.row].push(c.id));
+    let step=0,cols=1,lines=1;
+    for(let n=1;n<=Math.max(...rows.map(r=>r.length));n++){
+      const count=rows.reduce((sum,r)=>sum+Math.ceil(r.length/n),0);
+      const candidate=Math.min(w/n,h/count);
+      if(candidate>step){step=candidate;cols=n;lines=count}
+    }
+    const scale=Math.min(step*.955,baseSize(h)*2);
+    let line=0;
+    for(const row of rows){
+      for(let i=0;i<row.length;i+=cols){
+        const chunk=row.slice(i,i+cols);
+        const y=(line++ + .5)*h/lines;
+        chunk.forEach((id,j)=>positions.set(id,[w/2+(j-(chunk.length-1)/2)*step,y]));
+      }
+    }
+    return {positions,width,height,scale,step};
+  }
+  return {fit,baseSize,parse,shuffle,game,zone,move,mull,next,zones,rowFor,layout};
 })();
 if(typeof module!=='undefined')module.exports=Table;
 

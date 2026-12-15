@@ -12,7 +12,7 @@ Paste a Moxfield text export or open a .txt file. Include quantities and mark yo
 
 Tap a card in hand to play or move it, or drag it into play. Tap a permanent to turn it sideways and hold to inspect. Use Library to search, scry, surveil or draw several cards. After the free mulligan, choose cards to put on the bottom. The game handles movement and shuffling. You handle effects, legality and costs.
 
-Swipe in any direction across the battlefield to see more cards. Pause on a card until it highlights, then drag to move it. Keep holding still for actions. With a mouse you can drag the background to pan or drag cards directly. More → Battlefield card size adjusts the scale. Tidy restores the rows and returns to the top left.
+Swipe in any direction across the battlefield to see more cards. Pause on a card until it highlights, then drag to move it. Keep holding still for actions. With a mouse you can drag the background to pan or drag cards directly. Pinch the battlefield or use the top-right magnifying glass to zoom. The slider and ± controls adjust only battlefield cards. Auto-fit shows the entire board and updates as cards enter or leave. Toggle it off to restore your saved manual zoom. Reset sets 100%. To enlarge individual cards with a tap, enable Tap cards to read from the same menu. Tidy restores the rows and returns to the top left.
 
 Imported decks and sessions are device-local. Optional Scryfall lookups send card names or printing identifiers for images and text. Card names remain usable if images are unavailable. Undo history is scoped to the current visit to the table.
 

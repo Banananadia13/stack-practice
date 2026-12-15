@@ -86,3 +86,28 @@ for(const [w,h] of [[375,546],[744,227],[320,416],[1300,680]]){
   }
 }
 console.log('Scrollable battlefield layout checks passed.');
+for(const [w,h] of [[375,540],[744,226],[1360,680]]){
+  for(const pins of [false,true]){
+    let last=Infinity;
+    const cards=[];
+    for(let id=1;id<=100;id++){
+      cards.push({id,row:id%3,tapped:id%2===0,xy:pins&&id===2?[3.5,4.5,1]:null});
+      const before=JSON.stringify(cards);
+      const b=T.fit(cards,w,h,1.25);
+      assert.equal(b.positions.size,id);
+      assert.equal(b.width,w);assert.equal(b.height,h);
+      if(!pins)assert(b.scale<=last+1e-7);
+      last=b.scale;
+      for(const [x,y] of b.positions.values()){
+        assert(x>=b.scale/2&&y>=b.scale/2&&x+b.scale/2<=w&&y+b.scale/2<=h);
+      }
+      if(pins&&id>1){
+        const [x,y]=b.positions.get(2);
+        assert(Math.abs((x-b.ox)/b.step-3.5)<1e-6);
+        assert(Math.abs((y-b.oy)/b.step-4.5)<1e-6);
+      }
+      assert.equal(JSON.stringify(cards),before);
+    }
+  }
+}
+console.log('Auto-fit bounds, manual placement and card counts up to 100 passed.');

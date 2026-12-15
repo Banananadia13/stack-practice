@@ -1,14 +1,14 @@
 // Run the app's pointer handlers with a simulated touch and a scrolled mat.
 const assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs');
 const source=fs.readFileSync(__dirname+'/../table.js','utf8');
-const pan={scrollLeft:50,scrollTop:30,step:170},app={},handlers=[],timers=new Map();
+const pan={board:{positions:new Map([[1,[150,140]]])},zoom:1,getBoundingClientRect:()=>({left:0,top:54}),scrollLeft:50,scrollTop:30,step:170},app={addEventListener(k,f){this[k]=f}},handlers=[],timers=new Map();
 const g={board:[1],hand:[],cards:{1:{}}};
 const surface={getBoundingClientRect:()=>({left:10-pan.scrollLeft,top:54-pan.scrollTop})};
 const card={dataset:{id:'1'},classList:{add(){},remove(){},contains:()=>true},
   setPointerCapture(){},cloneNode:()=>({style:{},remove(){}}),
   closest:k=>k==='#pan'?pan:card};
 let tapped=0,opened=0,read=0;
-const context=vm.createContext({app,g,performance,reader:{},sheet:{},magnifying:false,
+const context=vm.createContext({app,g,window:{addEventListener(){}},performance,reader:{},sheet:{},magnifying:false,
   document:{addEventListener:(name,f)=>handlers.push(f),body:{append(){}},
     elementFromPoint:()=>({closest:()=>({id:'mat',classList:{add(){}}})})},
   setTimeout:(f,t)=>{timers.set(t,f);return t},clearTimeout:t=>timers.delete(t),
@@ -33,6 +33,20 @@ assert.deepEqual([pan.scrollLeft,pan.scrollTop,read,tapped],[170,190,0,1]);
 app.onpointerdown(e);app.onpointercancel();assert.equal(timers.size,0);
 console.log('Touch pan, tap, hold, magnifier suppression and scrolled drag checks passed.');
 
+const saved={},zooms=[];
+Object.assign(context,{size:1,save:(k,v)=>saved[k]=v,setZoom:(v,animate,focus)=>{context.size=v;zooms.push({v,focus})}});
+context.magnifying=false;
+const first={...e,pointerId:1},second={...e,isPrimary:false,pointerId:2,clientX:250};
+app.pointerdown(first);app.onpointerdown(first);app.pointerdown(second);app.onpointerdown(second);
+assert.equal(timers.size,0);
+app.pointermove({...second,clientX:300});
+assert.equal(zooms[0].v,1.5);
+assert.equal(zooms[0].focus.id,1);
+app.pointerup(second);app.onpointerup(second);app.pointerup(first);app.onpointerup(first);click();
+assert.equal(saved.size,1.5);
+assert.equal(tapped,1);assert.equal(opened,1);
+console.log('Pinch, persistence and drag cancellation passed.');
+
 // Verify the real viewport calculations with a fixed phone toolbar.
 const board={board:Array.from({length:24},(_,i)=>i+1),cards:{}};
 const children=board.board.map(id=>{
@@ -42,7 +56,7 @@ const children=board.board.map(id=>{
 const field={clientWidth:375,clientHeight:540,scrollLeft:0,scrollTop:0,style:{}};
 const nodes={'#pan':field,'#surface':{children,style:{}},'#mat .bar':{offsetTop:4,offsetHeight:46},
   '.scrollX':{style:{}},'.scrollY':{style:{}}};
-const viewport=vm.createContext({Table:require('../engine.js'),g:board,size:1,$:k=>nodes[k],
+const viewport=vm.createContext({Table:require('../engine.js'),autoFit:false,syncZoom(){},g:board,size:1,$:k=>nodes[k],
   entry:()=>({name:'Island'}),info:()=>({type:'Basic Land'}),read:()=>true});
 vm.runInContext(source.slice(source.indexOf('function arrange('),source.indexOf("window.addEventListener('resize'")),viewport);
 viewport.arrange({x:0,y:0,ids:new Set(board.board.slice(0,-1))});
@@ -53,3 +67,24 @@ board.cards[7].tapped=true;
 viewport.arrange(view);
 assert.deepEqual([field.scrollLeft,field.scrollTop],[68,101]);
 console.log('Play reveal and viewport retention passed.');
+
+
+// Run the zoom controls against a crowded phone viewport.
+Object.assign(viewport,{save:(k,v)=>saved[k]=v,matchMedia:()=>({matches:true})});
+vm.runInContext(source.slice(source.indexOf('function anchorAt'),source.indexOf("app.addEventListener('pointerdown'")),viewport);
+vm.runInContext(source.slice(source.indexOf('function setZoom'),source.indexOf('function arrange(')),viewport);
+const snapshot=JSON.stringify(board);
+viewport.setZoom(1.4);
+assert.equal(saved.size,1.4);
+viewport.setZoom(1.4,true,null,true);
+assert.equal(saved.autoFit,true);
+assert.equal(saved.size,1.4);
+assert.equal(field.board.width,375);
+assert.equal(field.board.height,540);
+viewport.setZoom(1.4);
+assert.equal(saved.autoFit,false);
+assert.equal(field.zoom,1.4);
+viewport.setZoom(1);
+assert.equal(saved.size,1);
+assert.equal(JSON.stringify(board),snapshot);
+console.log('Auto-fit toggle, zoom reset and game state preservation passed.');
