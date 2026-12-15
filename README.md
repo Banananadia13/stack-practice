@@ -39,3 +39,14 @@ GitHub Pages serves the root of the `main` branch. Committing changes to this br
 
 Independent fan tool. Not affiliated with or endorsed by Wizards of the Coast. Magic: The Gathering and card names belong to their respective owners.
 
+
+
+## Offline play
+
+On iPhone, use Safari to add the site to your Home Screen. Launch it from there while connected. Choose the download icon or My decks → Offline & transfer. Select Save all offline and keep the app open until the status says Ready offline. Test by closing and reopening in airplane mode before travel. Save again after adding more decks.
+
+Decks live in the browser or installed app that imported them. To transfer lists, use Offline → Transfer decks between devices → Export lists in the original browser. Send that JSON file to your other device, choose Import lists and save offline there. No game state or images are in the transfer file. Regular Moxfield exports use Import deck instead.
+
+The service worker caches both app modes. The download checks each unique printing and both faces. Artwork uses Cache Storage, while metadata and games use local storage. Downloads can be evicted by the device or removed when clearing site data. Unresolved cards can still be played by name. An import with images switched off stays text-only.
+
+For each release, update the shell cache name in sw.js and keep the worker's file list in sync with the HTML. Run node tests/offline.cjs to check the worker against simulated storage and failed network requests.

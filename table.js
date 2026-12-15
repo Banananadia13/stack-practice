@@ -2,7 +2,7 @@
 const $=s=>document.querySelector(s), app=$('#app'), sheet=$('#sheet');
 const esc=s=>String(s??'').replace(/[<>&"']/g,x=>({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;',"'":'&#39;'}[x]));
 const paths={
-  back:'M14 5l-7 7 7 7',close:'M6 6l12 12M6 18L18 6',plus:'M5 12h14M12 5v14',minus:'M5 12h14',
+  download:'M4 15v5h16v-5M12 3v12m-5-5 5 5 5-5',back:'M14 5l-7 7 7 7',close:'M6 6l12 12M6 18L18 6',plus:'M5 12h14M12 5v14',minus:'M5 12h14',
   deck:'M3 16l9 5 9-5M3 12l9 5 9-5M3 8l9-5 9 5-9 5z',arrow:'M4 12h16m-7-7 7 7-7 7',
   next:'M4 17v-3a6 6 0 0 1 6-6h10m-5-5 5 5-5 5',draw:'M6 3h12v18H6zM12 7v9m-4-4 4 4 4-4',
   tokens:'M5 7H3v14h12v-2M8 3h13v14H8zM11 10h7m-3.5-3.5v7',
@@ -118,7 +118,7 @@ function home(){
   let last=lookup(read('last','')), resume=last&&read('game.'+last.id,null);
   app.innerHTML=`<div class="home">
     <header><div class="brand"><img src="mark.svg" alt="">Stack Practice</div>
-    <div class="line">${btn('decks',icon('deck')+'My decks')}${ib('guide','help','How to play','flat')}</div></header>
+    <div class="line">${btn('offline',icon('download')+'<span>Offline</span>','offlineButton','aria-label="Offline"')}${btn('decks',icon('deck')+'My decks')}${ib('guide','help','How to play','flat')}</div></header>
     <div class="welcome"><h1>Choose your table</h1></div>
     <div class="modes">
     <article class="vMode"><img src="virtual.svg" alt=""><section><h2>Virtual Playtest</h2>
@@ -133,12 +133,13 @@ function home(){
     </div>`;
 }
 function shelf(){
-  modal('My decks',`<div class="rows">${[...decks,sample].map(d=>{
+  modal('My decks',`${btn('offline',icon('download')+'Offline & transfer','full')}<div class="rows">${[...decks,sample].map(d=>{
     const game=read('game.'+d.id,null);
     return `<div class="line">${btn('go:'+d.id,`<span><strong>${esc(d.name)}</strong><small>${d.id==='demo'?'Sample · ':''}${d.list.length} cards · ${game?'Resume turn '+game.turn:'Play'}</small></span>${icon('play')}`,'deckrow')}${d.id==='demo'?'':ib('delete:'+d.id,'trash','Delete deck','flat')}</div>`
   }).join('')}</div>${btn('import',icon('plus')+'Import deck','primary full')}<p class="hint">Decks and games are saved in this browser on this device.</p>`);
 }
 function importer(){
+  const fromOffline=!!$('#offlineState');
   modal('Import deck',`<label>Deck name<input id="name" maxlength="60" placeholder="Optional"></label>
   <div class="line between"><b>Moxfield list</b><label class="pick">${icon('file')}Open file<input id="file" type="file" accept=".txt,text/plain"></label></div>
   <textarea id="list" spellcheck="false" placeholder="Paste your exported list here&#10;&#10;1 Sol Ring (CMM) 396&#10;12 Island"></textarea>
@@ -146,7 +147,7 @@ function importer(){
   <div class="grid"><label>Commander<select id="cmd"></select></label><label>Partner<select id="partner"></select></label></div>
   <label class="check"><input id="art" type="checkbox" checked> Show card images via Scryfall</label>
   <small>Looks up card names or set numbers. Your saved deck stays on this device.</small>
-  ${btn('save','Save & play','primary full')}`);
+  ${btn('save',fromOffline?'Save & return to Offline':'Save & play','primary full',fromOffline?'data-return-offline':'')}`);
   const counts=()=>{
     const {list,bad}=Table.parse($('#list').value);
     $('#count').textContent=list.length+' cards'+(list.length===100?' · Complete count':' · Commander decks normally have 100')+(bad.length?' · Check line “'+bad[0].slice(0,44)+'”':'');
@@ -182,13 +183,22 @@ function importDeck(){
     list.every((c,i)=>c.name===old.list[i].name&&c.commander===old.list[i].commander));
   if(same)d.id=same.id;
   const next=[d,...decks.filter(x=>x.id!==d.id)];
-  if(save('decks',next)){decks=next;start(d);if(same)toast('Same deck · saved game restored')}
+  if(save('decks',next)){
+    decks=next;
+    if($('[data-return-offline]')){
+      offlinePanel();
+      if(shell&&!job)saveOffline(d.id);
+    }else{
+      start(d);
+      if(same)toast('Same deck · saved game restored');
+    }
+  }
 }
 
 // Resolve a deck in batches, keeping just reference URLs and text on device.
 let loading=new Set();
 async function resolveDeck(d) {
-  if(d.art===false || loading.has(d.id))return;
+  if(d.art===false || loading.has(d.id) || navigator.onLine===false)return;
   const missing=[...new Map(d.list.filter(c=>!data[K(c)]).map(c=>[K(c),c])).values()];
   if(!missing.length)return;
   loading.add(d.id);
@@ -409,7 +419,7 @@ function counterPanel(id){
     <div class="line"><input id="custom" maxlength="22" placeholder="Custom counter">${btn('custom:'+id,'Add')}</div>${btn('close','Done','primary full')}`);
 }
 function more(){
-  modal('Table tools',`<div class="grid">${[['library','Library'],['shuffle','Shuffle'],['untap','Untap all'],['tidy','Tidy board'],['dice','Dice & coin'],['guide','Controls'],['refresh','Load images'],['restart','Restart']].map(([k,l])=>btn(k,l)).join('')}</div>
+  modal('Table tools',`<div class="grid">${[['library','Library'],['offline','Offline'],['shuffle','Shuffle'],['untap','Untap all'],['tidy','Tidy board'],['dice','Dice & coin'],['guide','Controls'],['refresh','Load images'],['restart','Restart']].map(([k,l])=>btn(k,l)).join('')}</div>
     <label class="check"><input id="drawToggle" type="checkbox" ${autoDraw?'checked':''}> Draw a card on next turn</label>
     <label>Battlefield card size<input id="scale" type="range" value="${size}" min="0.6" max="1.45" step="0.05"></label>
     <small>Images and card information via Scryfall. Unofficial fan tool, unaffiliated with Wizards of the Coast.</small>`);
@@ -446,6 +456,9 @@ function doAction(button){
     case 'home':home();break;
     case 'close':closePanel();break;
     case 'decks':shelf();break;
+    case 'offline':offlinePanel();break;
+    case 'saveOffline':saveOffline(v);break;
+    case 'exportLists':exportLists();break;
     case 'go':start(lookup(v));break;
     case 'delete':ask('Delete deck?','Remove '+lookup(v).name+' and its saved game from this browser?','removeDeck:'+v,'Delete');break;
     case 'removeDeck':
@@ -616,4 +629,5 @@ app.onpointerup=e=>{
 home();
 if(location.hash==='#import')importer();
 if(location.hash==='#demo')start(sample);
+
 
