@@ -70,59 +70,53 @@ const Table = (() => {
     return 1;
   }
 
-  // Keep the three bands stable as cards enter and leave. Manual drags are
-  // stored in fractions of the mat so they survive a change in orientation.
-  function layout(items,w,h,size=1,controls=null){
+  // Reserve a square for each permanent so even tapping a whole row won't
+  // cause reflow. Limit the distance to swipe by wrapping after two screens.
+  function layout(items,w,h,size=1){
     const rows=[[],[],[]], locked=[], positions=new Map();
     for(const card of items){
       if(card.xy)locked.push(card);
       else rows[card.row].push(card);
     }
-    const busiest=Math.max(1,...rows.map(row=>row.length));
-    const cardHeight=band=>Math.max(1,Math.min(band-4,232*size,band*.97*size,
-      locked.length ? (w-12)/3 : w-6,Math.max(58*size,(w-6)/busiest-4)));
-    // Use the open centre of the toolbar. If the creatures no longer fit
-    // between its two corners, lay the rows out below the controls instead.
-    const gap=controls ? controls.right-controls.left : w;
-    const required=cardHeight(h/3)*(1+Math.max(0,rows[0].length-1)*.76)+4;
-    const inset=controls && gap<required ? controls.bottom : 0;
-    const band=(h-inset)/3;
-    const scale=cardHeight(band);
-    const bound=(value,limit,pad)=>Math.max(pad,Math.min(limit-pad,value));
-    for(const c of locked){
-      const x=bound(c.xy[0]*w,w,scale*(c.tapped ? .5 : .358)+1);
-      const halfH=scale*(c.tapped ? .358 : .5)+1;
-      const halfW=scale*(c.tapped ? .5 : .358)+1;
-      const underTools=controls && (x-halfW<controls.left || x+halfW>controls.right);
-      const y=Math.max(underTools ? controls.bottom+halfH : 0,bound(c.xy[1]*h,h,halfH));
-      positions.set(c.id,[x,y]);
+    const scale=Math.max(1,Math.min(w-12,Math.round(Math.max(164,Math.min(232,h/3-10))*size)));
+    const step=scale+10, cols=Math.max(2,Math.floor(w*2/step));
+    const lines=rows.map(row=>Math.ceil(row.length/cols));
+    // Keep the familiar three bands when there's room. On a short screen
+    // avoid scrolling through empty space to reach the first land.
+    if(h>=step*3)lines.forEach((n,i)=>lines[i]=n||1);
+    const band=Math.max(step,h/Math.max(1,lines.reduce((a,b)=>a+b,0)));
+    let height=Math.max(h,Math.round(lines.reduce((a,b)=>a+b,0)*band));
+    const widest=Math.min(cols,Math.max(...rows.map(row=>row.length)));
+    let width=Math.max(w,widest*step);
+    const clamp=(v,max)=>Math.max(step/2,Math.min(max-step/2,v));
+    // Legacy saves use viewport fractions. New pins measure in card slots,
+    // so adding more cards to a row can't move a manually placed card.
+    for(const {id,xy} of locked){
+      const x=xy[2] ? Math.max(step/2,xy[0]*step) : clamp(xy[0]*w,w);
+      const y=xy[2] ? Math.max(step/2,xy[1]*step) : clamp(xy[1]*h,h);
+      positions.set(id,[x,y]);
+      width=Math.max(width,Math.ceil(x+step/2));
+      height=Math.max(height,Math.ceil(y+step/2));
     }
+    let line=0;
     rows.forEach((row,r)=>{
-      if(!row.length)return;
-      const y=inset+(r+.5)*band;
-      const betweenTools=controls && y-scale/2<controls.bottom;
-      const width=betweenTools ? gap : w;
-      const centre=betweenTools ? (controls.left+controls.right)/2 : w/2;
-      const blocked=locked.map(c=>positions.get(c.id)).filter(p=>Math.abs(p[1]-y)<scale+2);
-      const free=(x)=>!blocked.some(p=>Math.abs(p[0]-x)<scale+2);
-      // Reserve space for sideways cards, fanning only on crowded rows.
-      const step=Math.min(scale+5,(width-scale-4)/Math.max(1,row.length-1));
-      const middle=betweenTools ? bound(w/2-controls.left,width,(scale+(row.length-1)*step)/2)+controls.left : centre;
-      let xs=row.map((_,i)=>middle+(i-(row.length-1)/2)*step);
-      if(blocked.length && !xs.every(free)){
-        for(const spacing of [scale+4,scale*.76,scale*.5,scale*.3]){
-          const cols=1+Math.floor((width-scale-4)/spacing);
-          const slots=Array.from({length:cols},(_,i)=>centre+(i-(cols-1)/2)*spacing).filter(free);
-          if(slots.length>=row.length){
-            xs=slots.sort((a,b)=>Math.abs(a-centre)-Math.abs(b-centre)).slice(0,row.length).sort((a,b)=>a-b);
-            break;
-          }
+      for(let j=0;j<lines[r];j++,line++){
+        const chunk=row.slice(j*cols,(j+1)*cols);
+        if(!chunk.length)continue;
+        const y=(line+.5)*band;
+        const blocked=locked.map(c=>positions.get(c.id)).filter(p=>Math.abs(p[1]-y)<scale+3);
+        let x=Math.max(0,(w-chunk.length*step)/2)+step/2;
+        for(const c of chunk){
+          while(blocked.some(p=>Math.abs(p[0]-x)<scale+3))x+=step;
+          positions.set(c.id,[x,y]);
+          width=Math.max(width,x+step/2);
+          x+=step;
         }
       }
-      row.forEach((c,i)=>positions.set(c.id,[xs[i],y]));
     });
-    return {positions,scale};
+    return {positions,scale,width,height,step};
   }
   return {parse,shuffle,game,zone,move,mull,next,zones,rowFor,layout};
 })();
 if(typeof module!=='undefined')module.exports=Table;
+

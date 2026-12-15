@@ -315,6 +315,8 @@ function travel(src,dst){
   dst.push(JSON.stringify(g));g=JSON.parse(src.pop());closePanel();persist();render();
 }
 function render(){
+  const prev=$('#pan');
+  const view=prev && {x:prev.scrollLeft,y:prev.scrollTop,ids:prev.boardIds};
   document.body.className='playing';
   const old=$('.handcards')?.scrollLeft||0;
   const tile=(z,k)=>btn('zone:'+z,icon(k)+'<span>'+labels[z]+'</span><b>'+g[z].length+'</b>','tile '+z);
@@ -329,7 +331,10 @@ function render(){
     </div>
     <div class="line right">${ib('undo','undo','Undo','flat',undo.length?'':'disabled')}${ib('redo','redo','Redo','flat',redo.length?'':'disabled')}${ib('tidy','tidy','Tidy battlefield','flat')}${ib('magnify','search','Magnify cards','flat magnifier','aria-pressed="'+magnifying+'"')}</div>
   </header>
-    ${g.board.map(id=>card(id,'permanent')).join('')}
+    <div id="pan" tabindex="0" role="region" aria-label="Battlefield, swipe to explore">
+      <div id="surface">${g.board.map(id=>card(id,'permanent')).join('')}</div>
+    </div>
+    <i class="scrollX" aria-hidden="true"></i><i class="scrollY" aria-hidden="true"></i>
     ${g.opening?`<div class="opening"><small>OPENING HAND</small><div class="line">${btn('mull','Mulligan'+(g.mulls?'':' · Free'))}${btn('keep','Keep '+Math.max(0,g.hand.length-Math.max(0,g.mulls-1)),'primary')}</div></div>`:!g.board.length?'<span class="matlabel">Tap a card to play or drag it here</span>':''}</div>
     <nav>${[['next','Next turn'],['draw','Draw'],['tokens','Tokens'],['more','More']].map(([k,t])=>btn(k,icon(k)+t,k==='next'?'primary':'')).join('')}</nav>
   </div>
@@ -338,29 +343,53 @@ function render(){
     <div class="handcards" data-zone="hand">${g.hand.map(id=>card(id,'inhand')).join('')}</div>
     <div class="tiles">${tile('library','deck')}${tile('grave','grave')}${tile('exile','exile')}${tile('command','command')}</div>
   </footer></div>`;
-  $('.handcards').scrollLeft=old;refreshImages();arrange();
+  $('.handcards').scrollLeft=old;refreshImages();arrange(view);
 }
-function arrange(){
-  const mat=$('#mat');if(!mat)return;
-  const w=mat.clientWidth,h=mat.clientHeight;
+function arrange(view){
+  const pan=$('#pan');if(!pan)return;
+  const surface=$('#surface'),bar=$('#mat .bar');
+  const top=bar.offsetTop+bar.offsetHeight+3;
+  pan.style.top=top+'px';
+  const w=pan.clientWidth,h=pan.clientHeight;
   if(!w||!h)return;
   const cards=g.board.map(id=>{
     const c=g.cards[id];
     return {id,xy:c.xy,tapped:c.tapped,row:Table.rowFor(c,entry(id),info(id).type)};
   });
-  const left=mat.querySelector('.tableInfo'),right=mat.querySelector('.bar .right');
-  const controls={
-    left:left.parentElement.offsetLeft+left.offsetLeft+left.offsetWidth+5,
-    right:right.parentElement.offsetLeft+right.offsetLeft-5,
-    bottom:left.parentElement.offsetTop+Math.max(left.offsetTop+left.offsetHeight,right.offsetTop+right.offsetHeight)+5
+  const {positions,scale,width,height,step}=Table.layout(cards,w,h,size);
+  const ratio=step/(pan.step||step);
+  const x=view ? view.x : (pan.scrollLeft+w/2)*ratio-w/2;
+  const y=view ? view.y : (pan.scrollTop+h/2)*ratio-h/2;
+  pan.step=step;
+  pan.boardIds=new Set(g.board);
+  surface.style.cssText=`width:${width}px;height:${height}px`;
+  for(const el of surface.children){
+    const [cx,cy]=positions.get(+el.dataset.id);
+    el.style.cssText=`height:${scale}px;left:${cx}px;top:${cy}px`;
+  }
+  pan.scrollLeft=x;pan.scrollTop=y;
+  // Follow new plays only far enough to see them. Taps, draws and life
+  // changes retain the exact viewport, including when using the magnifier.
+  const added=view?.ids && g.board.filter(id=>!view.ids.has(id)).pop();
+  if(added!==undefined){
+    const [cx,cy]=positions.get(added);
+    const reveal=(mid,len,offset)=>len<step ? mid-len/2 :
+      Math.max(mid+step/2-len,Math.min(offset,mid-step/2));
+    pan.scrollLeft=reveal(cx,w,pan.scrollLeft);
+    pan.scrollTop=reveal(cy,h,pan.scrollTop);
+  }
+  const across=$('.scrollX'),down=$('.scrollY');
+  pan.onscroll=()=>{
+    across.style.cssText=width>w ? `width:${w*w/width}px;left:${pan.scrollLeft*w/width}px` : 'display:none';
+    down.style.cssText=height>h ? `height:${h*h/height}px;top:${top+pan.scrollTop*h/height}px` : 'display:none';
   };
-  const {positions,scale}=Table.layout(cards,w,h,size,controls);
-  for(const el of mat.querySelectorAll('.permanent')){
-    const [x,y]=positions.get(+el.dataset.id);
-    el.style.cssText=`height:${scale}px;left:${x}px;top:${y}px`;
+  pan.onscroll();
+  if((width>w||height>h)&&!read('panHint',false)&&!sheet.open){
+    toast('Swipe to explore the battlefield');
+    save('panHint',true);
   }
 }
-window.addEventListener('resize',arrange);
+window.addEventListener('resize',()=>arrange());
 function inspect(id,details=false){
   const c=g.cards[id],z=Table.zone(g,id),on=z==='board',part=info(id);
   let acts='';
@@ -421,10 +450,10 @@ function counterPanel(id){
 function more(){
   modal('Table tools',`<div class="grid">${[['library','Library'],['offline','Offline'],['shuffle','Shuffle'],['untap','Untap all'],['tidy','Tidy board'],['dice','Dice & coin'],['guide','Controls'],['refresh','Load images'],['restart','Restart']].map(([k,l])=>btn(k,l)).join('')}</div>
     <label class="check"><input id="drawToggle" type="checkbox" ${autoDraw?'checked':''}> Draw a card on next turn</label>
-    <label>Battlefield card size<input id="scale" type="range" value="${size}" min="0.6" max="1.45" step="0.05"></label>
+    <label>Battlefield card size <output id="percent">${Math.round(size*100)}%</output><input id="scale" type="range" value="${size}" min="0.6" max="2" step="0.05"></label>
     <small>Images and card information via Scryfall. Unofficial fan tool, unaffiliated with Wizards of the Coast.</small>`);
   $('#drawToggle').onchange=e=>save('draw',autoDraw=e.target.checked);
-  $('#scale').oninput=e=>{save('size',size=+e.target.value);arrange()};
+  $('#scale').oninput=e=>{save('size',size=+e.target.value);$('#percent').value=Math.round(size*100)+'%';arrange()};
 }
 
 function transfer(id,to,pos=0){
@@ -467,7 +496,8 @@ function doAction(button){
     case 'save':importDeck();break;
     case 'guide':modal('How to play',`<h3>Virtual Playtest</h3><p>Paste a Moxfield export or open a text file. Choose your commander and keep a hand. You handle costs and card effects.</p>
       <p><b>Tap a hand card</b> for actions, or drag it into play. Tap a permanent to turn it sideways. Hold it or right-click to inspect, attach, copy or move it.</p><p>Turn on the <b>magnifying glass</b> to read cards with a tap. Tap the enlarged image to close it. Turn the magnifier off to play normally.</p>
-      <p>Drag a card onto a zone to move it there. Tap the hand count to expand. Creatures enter at the top, lands at the bottom and other cards in the middle. Drag a permanent to reposition it. Tidy restores the rows. Next turn untaps everything and draws unless disabled in More.</p>
+      <p>Drag a card onto a zone to move it there. Tap the hand count to expand. Creatures enter at the top, lands at the bottom and other cards in the middle. Swipe across the battlefield in any direction, even over cards. For larger cards, open More and adjust Battlefield card size.</p>
+      <p>To move a permanent, pause until its border lights up, then drag. Keep holding still for card actions. With a mouse, drag directly. Tidy restores the rows and returns to the top left. Next turn untaps everything and draws unless disabled in More.</p>
       <p>Library includes search, scry, mill and reveal. Undo works until you leave the table. Games save automatically in this browser.</p>
       <h3>Physical Practice</h3><p>Use your real deck and track the table while simulated opponents interact. The two modes save separately.</p>${btn('close','Got it','primary full')}`);break;
     case 'more':more();break;
@@ -492,7 +522,7 @@ function doAction(button){
       change(()=>{});break;
     case 'next':change(()=>Table.next(g,autoDraw));$('.handcards').scrollLeft=1e5;break;
     case 'draw':drawMany(1);break;
-    case 'tidy':change(()=>g.board.forEach(i=>delete g.cards[i].xy),true);toast('Battlefield tidied');break;
+    case 'tidy':change(()=>g.board.forEach(i=>delete g.cards[i].xy),true);$('#pan').scrollTo(0,0);toast('Battlefield tidied');break;
     case 'untap':change(()=>g.board.forEach(i=>g.cards[i].tapped=false),true);break;
     case 'card':if(g.board.includes(id)){change(()=>g.cards[id].tapped=!g.cards[id].tapped);break}inspect(id);break;
     case 'tap':change(()=>g.cards[id].tapped=!g.cards[id].tapped);break;
@@ -553,6 +583,7 @@ function bottomHand(ids){
 let drag,blockClick=0;
 // Capture before selection handlers so viewing a card cannot choose it for a mulligan.
 document.addEventListener('click',e=>{
+  if(performance.now()<blockClick&&e.target.closest('#pan')){e.stopPropagation();return}
   if(!magnifying||reader.open)return;
   const source=e.target.closest('button.card,button.result,button.tile');
   if(!source)return;
@@ -573,7 +604,7 @@ document.addEventListener('click',e=>{
 });
 function resetDrag(){
   if(!drag)return;
-  clearTimeout(drag.timer);drag.ghost?.remove();drag.el.classList.remove('held');drag=null;
+  clearTimeout(drag.arm);clearTimeout(drag.timer);drag.ghost?.remove();drag.el.classList.remove('held','lift');drag=null;
   $('.target')?.classList.remove('target');
 }
 app.oncontextmenu=e=>{
@@ -582,20 +613,35 @@ app.oncontextmenu=e=>{
 };
 app.onpointerdown=e=>{
   const el=e.target.closest('[data-id]');
-  if(magnifying||!el||!e.isPrimary||e.button!==0||sheet.open)return;
+  if(!e.isPrimary||e.button!==0||sheet.open)return;
+  blockClick=0;
+  const pan=e.target.closest('#pan');
+  if(!pan && (magnifying||!el))return;
+  if(pan&&!el&&e.pointerType==='touch')return; // native momentum on open space
   resetDrag();
-  const id=+el.dataset.id;
-  drag={id,el,x:e.clientX,y:e.clientY,hand:g.hand.includes(id)};
-  el.setPointerCapture(e.pointerId);
+  const id=el ? +el.dataset.id : null;
+  drag={id,el:el||pan,x:e.clientX,y:e.clientY,hand:g.hand.includes(id),pan,
+    left:pan?.scrollLeft,top:pan?.scrollTop,move:e.pointerType==='mouse'&&!magnifying&&!!el};
+  drag.el.setPointerCapture(e.pointerId);
+  if(!el||magnifying)return;
+  if(pan&&!drag.move)drag.arm=setTimeout(()=>{
+    drag.move=true;el.classList.add('lift');
+  },220);
   drag.timer=setTimeout(()=>{
     blockClick=performance.now()+450;resetDrag();
     if(g.opening&&g.mulls>1)bottomHand([]);else inspect(id);
-  },425);
+  },pan?620:425);
 };
 const under=e=>document.elementFromPoint(e.clientX,e.clientY)?.closest('#mat,.tile,[data-zone]');
 app.onpointermove=e=>{
   if(!drag||!e.isPrimary)return;
   const d=drag,dx=e.clientX-d.x,dy=e.clientY-d.y;
+  if(d.pan&&!d.move){
+    if(!d.panning&&Math.hypot(dx,dy)<7)return;
+    clearTimeout(d.arm);clearTimeout(d.timer);d.panning=true;
+    d.pan.scrollLeft=d.left-dx;d.pan.scrollTop=d.top-dy;
+    return;
+  }
   if(!d.ghost){
     if(Math.hypot(dx,dy)<9)return;
     if(d.hand&&Math.abs(dx)>Math.abs(dy)&&e.pointerType==='touch'){resetDrag();return}
@@ -609,16 +655,17 @@ app.onpointermove=e=>{
 app.onpointercancel=resetDrag;
 app.onpointerup=e=>{
   if(!drag||!e.isPrimary)return;
-  const {id,ghost}=drag;resetDrag();
+  const {id,ghost,panning}=drag;resetDrag();
+  if(panning){blockClick=performance.now()+300;return}
   if(!ghost)return;
   blockClick=performance.now()+300;
   const target=under(e);if(!target)return;
   if(target.id==='mat'){
-    const b=target.getBoundingClientRect();
+    const b=$('#surface').getBoundingClientRect(),step=$('#pan').step;
     change(()=>{
       if(!g.board.includes(id))return Table.move(g,id,'board');
       g.board.splice(g.board.indexOf(id),1);g.board.push(id);
-      g.cards[id].xy=[(e.clientX-b.left)/b.width,(e.clientY-b.top)/b.height];
+      g.cards[id].xy=[(e.clientX-b.left)/step,(e.clientY-b.top)/step,1];
     });
   }else{
     const z=target.dataset.zone||target.dataset.a.split(':')[1];

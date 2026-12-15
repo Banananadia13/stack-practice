@@ -232,3 +232,16 @@ input,textarea{-webkit-user-select:text;user-select:text}
  .home header .brand{font-size:16px}
 }
 @media(max-width:370px){.home header .brand img{display:none}.home header .brand{font-size:15px}.home header .line{gap:2px}}
+
+/* Scroll only the play surface. Keep the HUD, hand and zones in reach. */
+#pan{position:absolute;inset:0;overflow:auto;overscroll-behavior:contain;overflow-anchor:none;scrollbar-width:none;touch-action:pan-x pan-y;cursor:grab}
+#pan::-webkit-scrollbar{display:none}
+#pan:active{cursor:grabbing}
+#surface{position:relative;overflow:clip}
+.permanent.lift{outline:3px solid var(--accent);outline-offset:1px;z-index:2}
+.permanent.tapped.lift{outline:none}
+.permanent.tapped.lift .picture{outline:3px solid var(--accent)}
+.scrollX,.scrollY{position:absolute;border-radius:6px;background:#c4b0ff99;pointer-events:none}
+.scrollX{bottom:1px;height:3px}
+.scrollY{right:1px;width:3px}
+#percent{float:right;color:var(--accent)}
