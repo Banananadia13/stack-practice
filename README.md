@@ -54,3 +54,7 @@ Decks live in the browser or installed app that imported them. To transfer lists
 The service worker caches both app modes. The download checks each unique printing and both faces. Artwork uses Cache Storage, while metadata and games use local storage. Downloads can be evicted by the device or removed when clearing site data. Unresolved cards can still be played by name. An import with images switched off stays text-only.
 
 For each release, update the shell cache name in sw.js and keep the worker's file list in sync with the HTML. Run node tests/offline.cjs to check the worker against simulated storage and failed network requests.
+
+### Import multiple decks for offline play
+
+In the installed app, choose Offline → Import & save offline and select a Stack Practice JSON backup. Keep the app open on Wi-Fi to download the selected decks from Scryfall. Check for Ready next to each deck before disconnecting. Missing cards are listed after an incomplete save. Reimporting the same lists retries downloads without replacing existing games.

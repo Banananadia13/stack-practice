@@ -123,13 +123,13 @@ function home(){
     <div class="modes">
     <article class="vMode"><img src="virtual.svg" alt=""><section><h2>Virtual Playtest</h2>
     <p>Draw a hand and play your deck solo.</p>
-    ${btn(last&&resume?'go:'+last.id:'import',(last&&resume?'Resume playtest':'Import deck')+icon('arrow'),'primary')}
+    ${btn(last&&resume?'go:'+last.id:decks.length?'decks':'import',(last&&resume?'Resume playtest':decks.length?'Choose deck':'Import deck')+icon('arrow'),'primary')}
     </section></article>
     <article class="pMode"><img src="physical.svg" alt=""><section><h2>Physical Practice</h2>
     <p>Play real cards against simulated opponents.</p>
     <a class="primary" href="physical.html">Open table ${icon('arrow')}</a></section></article>
     </div>
-    <div class="recent">${last&&resume?`<span>${esc(last.name)} · Turn ${resume.turn}</span>${btn('import',icon('plus')+'Import deck','flat')}`:`<span>No deck handy?</span>${btn('go:demo',icon('play')+'Try a sample deck','flat')}`}</div>
+    <div class="recent">${last&&resume?`<span>${esc(last.name)} · Turn ${resume.turn}</span>${btn('import',icon('plus')+'Import deck','flat')}`:decks.length?`<span>${decks.length} saved deck${decks.length===1?'':'s'}</span>${btn('import',icon('plus')+'Import deck','flat')}`:`<span>No deck handy?</span>${btn('go:demo',icon('play')+'Try a sample deck','flat')}`}</div>
     </div>`;
 }
 function shelf(){

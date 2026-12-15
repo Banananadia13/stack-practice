@@ -49,7 +49,11 @@ function displayOffline(){
   $('#offlineNote').textContent=progress||problem||(!checked?'':!shell?'Connect to Wi-Fi and reopen the app in a regular browser window.':ready?'Both practice modes are available on this device.':'Use Wi-Fi and keep this screen open while your cards download.');
   $('#offlineRows').innerHTML=list.map(d=>{
     const s=statusOf(d);
-    return `<div class="line"><div><strong>${esc(d.name)}</strong><small>${d.id==='demo'?'Sample · ':''}${esc(s.detail)}</small></div>${
+    const missing=problem&&d.art!==false?[...new Set(d.list.filter(c=>{
+      const faces=savedRefs[K(c)]?.faces;
+      return !faces?.length||faces.some(url=>!downloaded.has(url));
+    }).map(c=>c.name))]:[];
+    return `<div class="line"><div><strong>${esc(d.name)}</strong><small>${d.id==='demo'?'Sample · ':''}${esc(s.detail)}</small>${missing.length?`<details><summary>Missing cards (${missing.length})</summary><small>${esc(missing.join(' · '))}</small></details>`:''}</div>${
       checked&&s.ready&&shell?'<span class="readyTag">Ready</span>':ib('saveOffline:'+d.id,'download','Save this deck','flat',job||!checked||!shell?'disabled':'')
     }</div>`;
   }).join('');
@@ -57,6 +61,7 @@ function displayOffline(){
   all.disabled=!!job||!checked||!shell;
   all.textContent=job?'Saving…':ready?'Check downloads':'Save all offline';
   $('#loadLists').disabled=!!job;
+  $('#offlineImport').disabled=!!job;
 }
 async function scanOffline(){
   try{
@@ -72,12 +77,15 @@ function offlinePanel(){
     <div class="rows" id="offlineRows"></div>
     ${btn('saveOffline','Save all offline','primary full','disabled')}
     ${btn('import',icon('plus')+'Import deck','full')}
+    <label class="pick full">Import &amp; save offline<input id="offlineImport" type="file" accept=".json,application/json"></label>
+    <small>Choose a Stack Practice JSON file to load all its decks and download their cards on this device.</small>
     <details class="transfer" ${decks.length?'':'open'}><summary>Transfer decks between devices</summary>
     <p class="hint">Export your lists on the original device. Open the file here, then save offline on this device. Games stay on the original device.</p>
     <div class="grid">${btn('exportLists','Export lists','',decks.length?'':'disabled')}
     <label class="pick">Import lists<input id="loadLists" type="file" accept=".json,application/json"></label></div>
     </details>
     <p class="hint">On iPhone, add Stack Practice to your Home Screen first. Open it there to save your cards. Clearing site data removes downloads.</p>`);
+  $('#offlineImport').onchange=e=>importLists(e.target.files[0],true);
   $('#loadLists').onchange=e=>importLists(e.target.files[0]);
   displayOffline();
   if(!job)scanOffline();
@@ -110,9 +118,9 @@ async function cacheFace(cache,url){
   }catch(e){await cache.delete(url);throw e}
   downloaded.add(url);
 }
-async function saveOffline(id){
+async function saveOffline(id,selection=null){
   if(job||!shell)return;
-  const list=id?[lookup(id)]:[...offlineDecks()];
+  const list=selection||(id?[lookup(id)]:[...offlineDecks()]);
   job=list;
   problem='';
   progress='Checking saved cards…';displayOffline();
@@ -173,7 +181,7 @@ function cleanLists(bundle){
     return {id:Date.now().toString(36)+'x'+i,name:d.name.slice(0,160),list,art:d.art!==false};
   });
 }
-async function importLists(file){
+async function importLists(file,download=false){
   if(!file||job)return;
   try{
     if(file.size>4000000)throw Error();
@@ -181,11 +189,20 @@ async function importLists(file){
     const key=d=>JSON.stringify([d.name,d.list.map(c=>[K(c),!!c.commander])]);
     const known=new Set(decks.map(key));
     const additions=lists.filter(d=>{const k=key(d);if(known.has(k))return false;known.add(k);return true});
-    if(!additions.length)return toast('These decks are already here.');
-    const updated=[...additions,...decks];
-    if(!save('decks',updated))return;
-    decks=updated;problem='';offlinePanel();
-    toast('Imported '+additions.length+' deck list(s). Tap Save all offline.');
+    if(additions.length){
+      const updated=[...additions,...decks];
+      if(!save('decks',updated))return;
+      decks=updated;
+      if(!deck)home();
+    }
+    problem='';
+    offlinePanel();
+    if(download){
+      const selected=new Set(lists.map(key));
+      await scanOffline();
+      if(!shell)return toast('Lists saved. Reconnect and tap Save all offline.');
+      await saveOffline(null,decks.filter(d=>selected.has(key(d))));
+    }else toast(additions.length?'Imported '+additions.length+' deck list(s). Tap Save all offline.':'These decks are already here.');
   }catch{toast('Choose a Stack Practice deck export (.json).')}
 }
 window.addEventListener?.('online',()=>{if(!job)scanOffline()});
@@ -194,4 +211,3 @@ if('serviceWorker' in navigator){
   navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).catch(()=>{}).finally(scanOffline);
 }else{checked=true}
 if(location.hash==='#offline')offlinePanel();
-
