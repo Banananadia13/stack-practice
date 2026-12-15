@@ -1,12 +1,20 @@
 # Stack Practice
 
-A mobile-friendly Magic: The Gathering Commander goldfish trainer. Play your physical deck while the app manages life totals, phases, opponent interactions, and practice combat.
+A mobile-friendly Magic: The Gathering Commander goldfish trainer. Choose Virtual Playtest for a solo digital tabletop or Physical Practice for your existing physical deck and simulated opponents.
 
 ## Play
 
 Open the GitHub Pages link listed in this repository’s About section. No account or installation is needed. On iPhone, open the link in Safari and choose Share → Add to Home Screen.
 
-## Features
+## Virtual Playtest
+
+Paste a Moxfield text export or open a .txt file. Include quantities and mark your commander with a Commander heading or choose it from the menu. Sideboards and considering sections are excluded. Check the count before saving. Choose the sample deck to explore the controls.
+
+Tap a card in hand to play or move it, or drag it into play. Tap a permanent to turn it sideways and hold to inspect. Use Library to search, scry, surveil or draw several cards. After the free mulligan, choose cards to put on the bottom. The game handles movement and shuffling. You handle effects, legality and costs.
+
+Imported decks and sessions are device-local. Optional Scryfall lookups send card names or printing identifiers for images and text. Card names remain usable if images are unavailable. Undo history is scoped to the current visit to the table.
+
+## Physical Practice
 
 - Configurable player count and starting life; defaults to four players at 40 life.
 - Turn and phase tracking, bracket practice presets, hidden interactions and named card scenarios.
@@ -23,10 +31,11 @@ Serve this directory with any static web server, for example `python3 -m http.se
 
 ## Combat regression checks
 
-With Node.js installed, run `node tests/combat.cjs`.
+With Node.js installed, run `node tests/combat.cjs` and `node tests/table.cjs`.
 
 ## Publish updates
 
 GitHub Pages serves the root of the `main` branch. Committing changes to this branch republishes the app automatically.
 
 Independent fan tool. Not affiliated with or endorsed by Wizards of the Coast. Magic: The Gathering and card names belong to their respective owners.
+
