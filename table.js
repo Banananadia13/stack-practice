@@ -23,12 +23,13 @@ function toast(t){const el=$('#toast');if(sheet.open)sheet.append(el);el.textCon
 function read(k,d){try{return JSON.parse(localStorage.getItem('sp2.'+k))??d}catch{return d}}
 function save(k,v){try{localStorage.setItem('sp2.'+k,JSON.stringify(v));return true}catch{toast('Storage full or unavailable. Changes may not save.');return false}}
 const modal=(name,content,cl='')=>{
+  resetGesture();
   document.body.append($('#toast'));sheet.className=cl;
   sheet.innerHTML=`<header><h2>${esc(name)}</h2>${ib('close','close','Close')}</header><section>${content}</section>`;
   if(!sheet.open)sheet.showModal();
   sheet.querySelector('section').scrollTop=0;
 };
-function closePanel(){sheet.close();document.body.append($('#toast'));sheet.innerHTML=''}
+function closePanel(){resetGesture();sheet.close();document.body.append($('#toast'));sheet.innerHTML=''}
 sheet.onclick=e=>{if(e.target===sheet){const b=sheet.getBoundingClientRect();if(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom)closePanel()}};
 sheet.addEventListener('cancel',e=>{e.preventDefault();closePanel()});
 function ask(title,msg,a,label){modal(title,`<p>${esc(msg)}</p><div class="grid">${btn("close","Cancel")}${btn(a,label,"primary")}</div>`)}
@@ -269,6 +270,7 @@ function updateReading(id){
   $('#readRules').textContent=part.text||card.pt||'';
 }
 function magnify(id,source){
+  resetGesture();
   const selection=source.hasAttribute('data-bottom')||/^(mark|bindTo):/.test(source.dataset.a||'');
   reader.innerHTML=`
     <button class="readImage" aria-label="Close enlarged card">${picture(id)}</button>
@@ -704,10 +706,15 @@ function updateZoomMode(){
   level.hidden=!zoomMode;
   if(zoomMode)level.textContent='Done · '+Math.round($('#pan').zoom*100)+'%';
 }
-function setZoomMode(enabled){
+// A dialog can take the pointer release away from the battlefield.
+// Clear transient contacts without changing the chosen zoom or scroll offset.
+function resetGesture(){
   resetDrag();
   if(pinch?.changed)save('size',size);
   fingers.clear();pinch=null;
+}
+function setZoomMode(enabled){
+  resetGesture();
   zoomMode=enabled;
   updateZoomMode();
 }
@@ -763,7 +770,11 @@ function anchorAt(pan,x,y){
 }
 app.addEventListener('pointerdown',e=>{
   const pan=e.target.closest('#pan');
-  if(!pan||e.pointerType!=='touch'||sheet.open)return;
+  if(e.pointerType!=='touch'||sheet.open||reader.open)return;
+  // A new primary touch starts a new sequence, even if the browser
+  // dropped an earlier pointerup or pointercancel during a view change.
+  if(e.isPrimary&&(fingers.size||pinch))resetGesture();
+  if(!pan)return;
   fingers.set(e.pointerId,{x:e.clientX,y:e.clientY});
   if(fingers.size===2){
     resetDrag();
@@ -791,8 +802,9 @@ function endFinger(e){
     pinch=null;
   }
 }
-app.addEventListener('pointerup',endFinger,true);
-app.addEventListener('pointercancel',endFinger,true);
+// Also catch releases retargeted to another element outside #app.
+window.addEventListener('pointerup',endFinger,true);
+window.addEventListener('pointercancel',endFinger,true);
 window.addEventListener('blur',()=>{
   setZoomMode(false);
 });

@@ -8,7 +8,7 @@ const card={dataset:{id:'1'},classList:{add(){},remove(){},contains:()=>true},
   setPointerCapture(){},cloneNode:()=>({style:{},remove(){}}),
   closest:k=>k==='#pan'?pan:card};
 let tapped=0,opened=0,read=0;
-const context=vm.createContext({app,g,window:{addEventListener(){}},performance,reader:{},sheet:{},magnifying:false,
+const context=vm.createContext({app,g,window:{addEventListener(k,f){app[k]=f}},performance,reader:{},sheet:{},magnifying:false,
   document:{addEventListener:(name,f)=>handlers.push(f),body:{append(){}},
     elementFromPoint:()=>({closest:()=>({id:'mat',classList:{add(){}}})})},
   setTimeout:(f,t)=>{timers.set(t,f);return t},clearTimeout:t=>timers.delete(t),
@@ -110,3 +110,42 @@ viewport.setZoom(1);
 assert.equal(saved.size,1);
 assert.equal(JSON.stringify(board),snapshot);
 console.log('Auto-fit toggle, zoom reset and game state preservation passed.');
+
+// A long press opens the dialog before lift. The release may go to the
+// dialog instead of the app. The next touch uses a fresh iOS pointer ID.
+Object.assign(context,{esc:s=>s,ib:()=>'',sheet:{
+  open:false,showModal(){this.open=true},close(){this.open=false},
+  querySelector:()=>({}),addEventListener(){},getBoundingClientRect:()=>({left:20,right:300,top:20,bottom:250})
+}});
+vm.runInContext(source.slice(source.indexOf('const modal='),source.indexOf('function ask('))+
+  "inspect=()=>modal('Card','Actions');",context);
+for(let i=0;i<4;i++){
+  const hold={...first,pointerId:10+i*3};
+  app.pointerdown(hold);app.onpointerdown(hold);
+  timers.get(720)();
+  assert(context.sheet.open);
+  if(i%2)context.sheet.onclick({target:context.sheet,clientX:0,clientY:0});
+  else context.closePanel();
+  assert(!context.sheet.open);
+  const swipe={...hold,pointerId:hold.pointerId+1};
+  const left=pan.scrollLeft,top=pan.scrollTop,count=tapped;
+  app.pointerdown(swipe);app.onpointerdown(swipe);
+  app.onpointermove({...swipe,clientX:120,clientY:160});
+  app.pointerup(swipe);app.onpointerup(swipe);click();
+  assert.equal(pan.scrollLeft,left+30,'Can scroll after closing a card menu');
+  assert.equal(pan.scrollTop,top+20);
+  assert.equal(tapped,count);
+  const tap={...hold,pointerId:hold.pointerId+2};
+  app.pointerdown(tap);app.onpointerdown(tap);app.pointerup(tap);app.onpointerup(tap);click();
+  assert.equal(tapped,count+1,'Can tap after closing a card menu');
+}
+console.log('Repeated menu dismissal with missing pointer releases passed.');
+const lost={...first,pointerId:33},fresh={...first,pointerId:34};
+app.pointerdown(lost);app.onpointerdown(lost);
+app.pointerdown(second);app.onpointerdown(second);
+const prior=tapped;
+app.pointerdown(fresh);app.onpointerdown(fresh);
+app.pointerup(fresh);app.onpointerup(fresh);click();
+assert.equal(tapped,prior+1);
+assert.equal(vm.runInContext('fingers.size',context),0);
+console.log('A new primary touch recovers from an interrupted multi-touch gesture.');
