@@ -70,3 +70,27 @@ for(const [w,h] of [[760,242],[375,520],[1500,600]]){
   for(const [x,y] of many.positions.values())assert(x>=many.scale/2&&x<=w-many.scale/2&&y>2*h/3);
 }
 console.log('Three-row layout checks passed.');
+
+// The centres of the top corners are reserved for the floating controls.
+for(const [w,h,left,right,bottom] of [
+  [760,292,200,590,55],[660,275,200,490,55],[373,615,198,209,55],[1360,692,420,1168,59]
+]){
+  const tools={left,right,bottom};
+  for(const count of [1,2,4,8,18]){
+    for(const size of [.6,1,1.45]){
+      const cards=Array.from({length:count},(_,id)=>({id,row:0,tapped:id%2===1}));
+      cards.push({id:100,row:1},{id:101,row:2},{id:102,xy:[0,0]},{id:103,xy:[1,0],tapped:true});
+      const {scale,positions}=T.layout(cards,w,h,size,tools);
+      for(const c of cards){
+        const [x,y]=positions.get(c.id),dx=scale*(c.tapped ? .5 : .358),dy=scale*(c.tapped ? .358 : .5);
+        assert(x>=dx&&x+dx<=w&&y>=dy&&y+dy<=h);
+        assert(y-dy>=bottom-1e-6||(x-dx>=left-1e-6&&x+dx<=right+1e-6));
+      }
+      assert(positions.get(0)[1]<positions.get(100)[1]&&positions.get(100)[1]<positions.get(101)[1]);
+    }
+  }
+}
+const standard=[{id:1,row:0},{id:2,row:1},{id:3,row:2}];
+assert(T.layout(standard,760,292,1,{left:200,right:590,bottom:55}).scale>90);
+assert(T.layout(standard,1360,692,1,{left:420,right:1168,bottom:59}).scale>210);
+console.log('Floating toolbar checks passed.');

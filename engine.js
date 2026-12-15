@@ -72,36 +72,49 @@ const Table = (() => {
 
   // Keep the three bands stable as cards enter and leave. Manual drags are
   // stored in fractions of the mat so they survive a change in orientation.
-  function layout(items,w,h,size=1){
+  function layout(items,w,h,size=1,controls=null){
     const rows=[[],[],[]], locked=[], positions=new Map();
     for(const card of items){
       if(card.xy)locked.push(card);
       else rows[card.row].push(card);
     }
-    const band=h/3;
     const busiest=Math.max(1,...rows.map(row=>row.length));
-    const scale=Math.max(1,Math.min(band-4,164*size,band*.94*size,locked.length ? (w-12)/3 : w-6,
-      Math.max(58*size,(w-6)/busiest-4)));
+    const cardHeight=band=>Math.max(1,Math.min(band-4,232*size,band*.97*size,
+      locked.length ? (w-12)/3 : w-6,Math.max(58*size,(w-6)/busiest-4)));
+    // Use the open centre of the toolbar. If the creatures no longer fit
+    // between its two corners, lay the rows out below the controls instead.
+    const gap=controls ? controls.right-controls.left : w;
+    const required=cardHeight(h/3)*(1+Math.max(0,rows[0].length-1)*.76)+4;
+    const inset=controls && gap<required ? controls.bottom : 0;
+    const band=(h-inset)/3;
+    const scale=cardHeight(band);
     const bound=(value,limit,pad)=>Math.max(pad,Math.min(limit-pad,value));
     for(const c of locked){
       const x=bound(c.xy[0]*w,w,scale*(c.tapped ? .5 : .358)+1);
-      const y=bound(c.xy[1]*h,h,scale*(c.tapped ? .358 : .5)+1);
+      const halfH=scale*(c.tapped ? .358 : .5)+1;
+      const halfW=scale*(c.tapped ? .5 : .358)+1;
+      const underTools=controls && (x-halfW<controls.left || x+halfW>controls.right);
+      const y=Math.max(underTools ? controls.bottom+halfH : 0,bound(c.xy[1]*h,h,halfH));
       positions.set(c.id,[x,y]);
     }
     rows.forEach((row,r)=>{
       if(!row.length)return;
-      const y=(r+.5)*band;
+      const y=inset+(r+.5)*band;
+      const betweenTools=controls && y-scale/2<controls.bottom;
+      const width=betweenTools ? gap : w;
+      const centre=betweenTools ? (controls.left+controls.right)/2 : w/2;
       const blocked=locked.map(c=>positions.get(c.id)).filter(p=>Math.abs(p[1]-y)<scale+2);
       const free=(x)=>!blocked.some(p=>Math.abs(p[0]-x)<scale+2);
       // Reserve space for sideways cards, fanning only on crowded rows.
-      const step=Math.min(scale+5,(w-scale-4)/Math.max(1,row.length-1));
-      let xs=row.map((_,i)=>w/2+(i-(row.length-1)/2)*step);
+      const step=Math.min(scale+5,(width-scale-4)/Math.max(1,row.length-1));
+      const middle=betweenTools ? bound(w/2-controls.left,width,(scale+(row.length-1)*step)/2)+controls.left : centre;
+      let xs=row.map((_,i)=>middle+(i-(row.length-1)/2)*step);
       if(blocked.length && !xs.every(free)){
         for(const spacing of [scale+4,scale*.76,scale*.5,scale*.3]){
-          const cols=1+Math.floor((w-scale-4)/spacing);
-          const slots=Array.from({length:cols},(_,i)=>w/2+(i-(cols-1)/2)*spacing).filter(free);
+          const cols=1+Math.floor((width-scale-4)/spacing);
+          const slots=Array.from({length:cols},(_,i)=>centre+(i-(cols-1)/2)*spacing).filter(free);
           if(slots.length>=row.length){
-            xs=slots.sort((a,b)=>Math.abs(a-w/2)-Math.abs(b-w/2)).slice(0,row.length).sort((a,b)=>a-b);
+            xs=slots.sort((a,b)=>Math.abs(a-centre)-Math.abs(b-centre)).slice(0,row.length).sort((a,b)=>a-b);
             break;
           }
         }

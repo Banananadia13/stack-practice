@@ -309,14 +309,17 @@ function render(){
   const old=$('.handcards')?.scrollLeft||0;
   const tile=(z,k)=>btn('zone:'+z,icon(k)+'<span>'+labels[z]+'</span><b>'+g[z].length+'</b>','tile '+z);
   app.innerHTML=`<div class="table hand${handMode}">
+  <div class="playarea">
+    <div id="mat">
   <header class="bar">
+    <div class="line tableInfo">
     ${ib('home','back','Home','flat')}<strong class="deckname">${esc(deck.name)}</strong>
     <b class="turn">Turn ${g.turn}</b>
     <div class="life">${ib('life:-1','minus','Lose life','flat')}${btn('lifeSet',g.life,'flat')}${ib('life:1','plus','Gain life','flat')}</div>
+    </div>
     <div class="line right">${ib('undo','undo','Undo','flat',undo.length?'':'disabled')}${ib('redo','redo','Redo','flat',redo.length?'':'disabled')}${ib('tidy','tidy','Tidy battlefield','flat')}${ib('magnify','search','Magnify cards','flat magnifier','aria-pressed="'+magnifying+'"')}</div>
   </header>
-  <div class="playarea">
-    <div id="mat">${g.board.map(id=>card(id,'permanent')).join('')}
+    ${g.board.map(id=>card(id,'permanent')).join('')}
     ${g.opening?`<div class="opening"><small>OPENING HAND</small><div class="line">${btn('mull','Mulligan'+(g.mulls?'':' · Free'))}${btn('keep','Keep '+Math.max(0,g.hand.length-Math.max(0,g.mulls-1)),'primary')}</div></div>`:!g.board.length?'<span class="matlabel">Tap a card to play or drag it here</span>':''}</div>
     <nav>${[['next','Next turn'],['draw','Draw'],['tokens','Tokens'],['more','More']].map(([k,t])=>btn(k,icon(k)+t,k==='next'?'primary':'')).join('')}</nav>
   </div>
@@ -335,7 +338,13 @@ function arrange(){
     const c=g.cards[id];
     return {id,xy:c.xy,tapped:c.tapped,row:Table.rowFor(c,entry(id),info(id).type)};
   });
-  const {positions,scale}=Table.layout(cards,w,h,size);
+  const left=mat.querySelector('.tableInfo'),right=mat.querySelector('.bar .right');
+  const controls={
+    left:left.parentElement.offsetLeft+left.offsetLeft+left.offsetWidth+5,
+    right:right.parentElement.offsetLeft+right.offsetLeft-5,
+    bottom:left.parentElement.offsetTop+Math.max(left.offsetTop+left.offsetHeight,right.offsetTop+right.offsetHeight)+5
+  };
+  const {positions,scale}=Table.layout(cards,w,h,size,controls);
   for(const el of mat.querySelectorAll('.permanent')){
     const [x,y]=positions.get(+el.dataset.id);
     el.style.cssText=`height:${scale}px;left:${x}px;top:${y}px`;
