@@ -10,6 +10,8 @@ Open the GitHub Pages link listed in this repository’s About section. No accou
 
 Paste a Moxfield text export or open a .txt file. Include quantities and mark your commander with a Commander heading or choose it from the menu. Sideboards and considering sections are excluded. Check the count before saving. Choose the sample deck to explore the controls.
 
+Tap your life total or open More → Life totals to track three opponents. Everyone starts at 40. Adjust by 1 or 5, or tap a total to enter an exact value. Life changes save with the playtest and support undo and redo.
+
 Tap a card in hand to play or move it, or drag it into play. Tap a permanent to turn it sideways and hold to inspect. Use Library to search, scry, surveil or draw several cards. After the free mulligan, choose cards to put on the bottom. The game handles movement and shuffling. You handle effects, legality and costs.
 
 Swipe in any direction across the battlefield to see more cards. Pause on a card until it highlights, then drag to move it. Keep holding still for actions. With a mouse you can drag the background to pan or drag cards directly. Pinch the battlefield or use the top-right magnifying glass to zoom. The slider and ± controls adjust only battlefield cards. Auto-fit shows the entire board and updates as cards enter or leave. Toggle it off to restore your saved manual zoom. Reset sets 100%. To enlarge individual cards with a tap, enable Tap cards to read from the same menu. Tidy restores the rows and returns to the top left.

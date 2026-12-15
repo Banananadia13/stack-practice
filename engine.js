@@ -26,7 +26,7 @@ const Table = (() => {
     return ids;
   }
   function game(deck) {
-    const g={turn:1,life:40,opening:true,mulls:0,cards:{},seq:0};
+    const g={turn:1,life:40,opponents:[40,40,40],opening:true,mulls:0,cards:{},seq:0};
     for(const z of zones)g[z]=[];
     deck.list.forEach((entry,i)=>{
       const id=++g.seq;

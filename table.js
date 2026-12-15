@@ -299,14 +299,18 @@ reader.onclose=()=>{if(!reader.open)reader.replaceChildren()};
 function persist(){save('game.'+deck.id,g)}
 function start(d,fresh=false){
   closePanel();magnifying=false;deck=d;g=(!fresh&&read('game.'+d.id,null))||Table.game(d);undo=[];redo=[];handMode=1;
+  g.opponents??=[40,40,40];
   save('last',d.id);persist();render();resolveDeck(d);
+}
+function record(before){
+  undo.push(before);if(undo.length>80)undo.shift();redo=[];
 }
 function change(fn,keepOpening=false){
   const before=JSON.stringify(g);
   if(!keepOpening)g.opening=false;
   fn();
   if(before!==JSON.stringify(g)){
-    undo.push(before);if(undo.length>80)undo.shift();redo=[];
+    record(before);
   }
   closePanel();persist();render();
 }
@@ -327,7 +331,7 @@ function render(){
     <div class="line tableInfo">
     ${ib('home','back','Home','flat')}<strong class="deckname">${esc(deck.name)}</strong>
     <b class="turn">Turn ${g.turn}</b>
-    <div class="life">${ib('life:-1','minus','Lose life','flat')}${btn('lifeSet',g.life,'flat')}${ib('life:1','plus','Gain life','flat')}</div>
+    <div class="life">${ib('life:-1','minus','Lose life','flat')}${btn('lifeSet',g.life,'flat lifeToggle','title="All life totals" aria-haspopup="dialog"')}${ib('life:1','plus','Gain life','flat')}</div>
     </div>
     <div class="line right">${ib('undo','undo','Undo','flat',undo.length?'':'disabled')}${ib('redo','redo','Redo','flat',redo.length?'':'disabled')}${ib('tidy','tidy','Tidy battlefield','flat')}${ib('zoom','search','Battlefield zoom','flat magnifier','aria-pressed="'+magnifying+'"')}</div>
   </header>
@@ -507,8 +511,51 @@ function counterPanel(id){
   modal('Counters',`<div class="rows">${[...new Set(['+1/+1','−1/−1','Loyalty','Charge',...Object.keys(counters)])].map(k=>`<div class="line"><strong>${esc(k)}</strong><div class="life right">${ib('adjust:'+id+':-1','minus','Remove counter','',`data-k="${esc(k)}"`)}<b>${counters[k]||0}</b>${ib('adjust:'+id+':1','plus','Add counter','',`data-k="${esc(k)}"`)}</div></div>`).join('')}</div>
     <div class="line"><input id="custom" maxlength="22" placeholder="Custom counter">${btn('custom:'+id,'Add')}</div>${btn('close','Done','primary full')}`);
 }
+const seats=['You','Opponent 1','Opponent 2','Opponent 3'];
+function totalAt(seat){return seat===0?g.life:g.opponents[seat-1]}
+function lifePanel(){
+  const rows=seats.map((name,i)=>{
+    const adjust=n=>btn('lifeStep:'+i+':'+n,n<0?'−'+Math.abs(n):'+'+n,'',
+      `aria-label="${name}, ${n<0?'lose':'gain'} ${Math.abs(n)} life"`);
+    return `<div class="lifeRow"><strong>${name}</strong>${adjust(-5)}${adjust(-1)}
+      ${btn('exactLife:'+i,totalAt(i),'lifeNumber',`aria-label="Set life for ${name}, currently ${totalAt(i)}"`)}
+      ${adjust(1)}${adjust(5)}</div>`;
+  }).join('');
+  modal('Life totals',rows+'<small>Tap a total to enter an exact number.</small>','lifePanel');
+}
+function setTotal(seat,value){
+  if(!Number.isSafeInteger(value))return toast('Enter a whole number.');
+  if(totalAt(seat)===value)return;
+  const before=JSON.stringify(g);
+  if(seat===0)g.life=value;
+  else g.opponents[seat-1]=value;
+  record(before);
+  persist();
+  // Keep the dialog and battlefield in place during repeated taps.
+  const total=$('[data-a="exactLife:'+seat+'"]');
+  if(total){
+    total.textContent=value;
+    total.setAttribute('aria-label','Set life for '+seats[seat]+', currently '+value);
+  }
+  $('[data-a="lifeSet"]').textContent=g.life;
+  $('[data-a="undo"]').disabled=false;
+  $('[data-a="redo"]').disabled=true;
+}
+function exactLife(seat){
+  modal(seat===0?'Your life':seats[seat]+' life',`<form id="lifeForm">
+    <input id="lifeValue" type="number" aria-label="Life total" required step="1" value="${totalAt(seat)}">
+    <button class="primary full" type="submit">Set life</button></form>`);
+  $('#lifeForm').onsubmit=e=>{
+    e.preventDefault();
+    const value=$('#lifeValue').valueAsNumber;
+    if(!Number.isSafeInteger(value))return toast('Enter a whole number.');
+    setTotal(seat,value);
+    lifePanel();
+  };
+  $('#lifeValue').focus();$('#lifeValue').select();
+}
 function more(){
-  modal('Table tools',`<div class="grid">${[['library','Library'],['offline','Offline'],['shuffle','Shuffle'],['untap','Untap all'],['tidy','Tidy board'],['dice','Dice & coin'],['guide','Controls'],['refresh','Load images'],['restart','Restart']].map(([k,l])=>btn(k,l)).join('')}</div>
+  modal('Table tools',`<div class="grid">${[['library','Library'],['lifeSet','Life totals'],['offline','Offline'],['shuffle','Shuffle'],['untap','Untap all'],['tidy','Tidy board'],['dice','Dice & coin'],['guide','Controls'],['refresh','Load images'],['restart','Restart']].map(([k,l])=>btn(k,l)).join('')}</div>
     <label class="check"><input id="drawToggle" type="checkbox" ${autoDraw?'checked':''}> Draw a card on next turn</label>
     ${btn('zoom','Battlefield zoom','full')}
     <small>Images and card information via Scryfall. Unofficial fan tool, unaffiliated with Wizards of the Coast.</small>`);
@@ -555,6 +602,7 @@ function doAction(button){
     case 'import':importer();break;
     case 'save':importDeck();break;
     case 'guide':modal('How to play',`<h3>Virtual Playtest</h3><p>Paste a Moxfield export or open a text file. Choose your commander and keep a hand. You handle costs and card effects.</p>
+      <p>Tap your life total to track all three opponents. Use the buttons to adjust by 1 or 5, or tap a number to set it directly.</p>
       <p><b>Tap a hand card</b> for actions, or drag it into play. Tap a permanent to turn it sideways. Hold it or right-click to inspect, attach, copy or move it.</p><p>Pinch the battlefield or use the <b>magnifying glass</b> to zoom. Auto-fit shows the entire board. Turn Auto-fit off to return to your preferred size. Reset returns to 100%. Enable <b>Tap cards to read</b> in the zoom menu for individual previews.</p>
       <p>Drag a card onto a zone to move it there. Tap the hand count to expand. Creatures enter at the top, lands at the bottom and other cards in the middle. Swipe across the battlefield in any direction, even over cards.</p>
       <p>To move a permanent, pause until its border lights up, then drag. Keep holding still for card actions. With a mouse, drag directly. Tidy restores the rows and returns to the top left. Next turn untaps everything and draws unless disabled in More.</p>
@@ -574,8 +622,9 @@ function doAction(button){
     case 'hide':handMode=handMode?0:1;render();break;
     case 'expand':handMode=handMode===2?1:2;render();break;
     case 'life':change(()=>g.life+=id,true);break;
-    case 'lifeSet':modal('Life total',`<input id="qty" type="number" value="${g.life}">${btn('setLife','Set life','primary full')}`);break;
-    case 'setLife':change(()=>g.life=Number($('#qty').value),true);break;
+    case 'lifeSet':lifePanel();break;
+    case 'lifeStep':setTotal(id,totalAt(id)+Number(t));break;
+    case 'exactLife':exactLife(id);break;
     case 'mull':if(g.mulls<=g.hand.length)change(()=>Table.mull(g),true);break;
     case 'keep':
       if(g.mulls>1){bottomHand([]);break}
