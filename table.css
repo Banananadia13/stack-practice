@@ -151,3 +151,19 @@ footer{display:flex;gap:6px;min-width:0;align-items:stretch;min-height:0}
  .playarea nav button{font-size:10px}
 }
 
+@media(orientation:landscape){
+ .hand1 .handcards{container-type:size;align-items:center}
+ .hand1 .inhand{height:min(100%,calc((100cqw - 26px) / 5))}
+}
+@media(max-height:540px) and (orientation:landscape){
+ .table.hand2 .playarea{grid-template-columns:minmax(0,1fr) 112px}
+ .table.hand2 nav{grid-template-rows:repeat(2,minmax(0,1fr));grid-template-columns:1fr 1fr}
+ .table.hand2 nav button{font-size:10px}
+ .tile{min-height:62px}.hand0 .tile{min-height:44px}
+}
+@media(max-width:660px) and (orientation:portrait){
+ .hand1 .handcards{flex-wrap:wrap;overflow:auto;align-content:start;touch-action:pan-y}
+ .hand1 .inhand{height:calc(50% - 2px);touch-action:none}
+}
+@media(max-width:365px){.bar button{min-width:32px}.turn{padding-inline:4px}}
+input,textarea{-webkit-user-select:text;user-select:text}

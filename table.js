@@ -19,16 +19,16 @@ const icon=k=>`<svg aria-hidden="true" class="ico ${k}" viewBox="0 0 24 24"><pat
 const btn=(a,label,cl='',attrs='')=>`<button class="${cl}" data-a="${a}" ${attrs}>${label}</button>`;
 const ib=(a,k,name,cl='',attrs='')=>btn(a,icon(k),cl,`aria-label="${name}" title="${name}" ${attrs}`);
 let tm;
-function toast(t){const el=$('#toast');el.textContent=t;el.classList.add('show');clearTimeout(tm);tm=setTimeout(()=>el.classList.remove('show'),2300)}
+function toast(t){const el=$('#toast');if(sheet.open)sheet.append(el);el.textContent=t;el.classList.add('show');clearTimeout(tm);tm=setTimeout(()=>el.classList.remove('show'),2300)}
 function read(k,d){try{return JSON.parse(localStorage.getItem('sp2.'+k))??d}catch{return d}}
 function save(k,v){try{localStorage.setItem('sp2.'+k,JSON.stringify(v));return true}catch{toast('Storage full or unavailable. Changes may not save.');return false}}
 const modal=(name,content,cl='')=>{
-  sheet.className=cl;
+  document.body.append($('#toast'));sheet.className=cl;
   sheet.innerHTML=`<header><h2>${esc(name)}</h2>${ib('close','close','Close')}</header><section>${content}</section>`;
   if(!sheet.open)sheet.showModal();
   sheet.querySelector('section').scrollTop=0;
 };
-function closePanel(){sheet.close();sheet.innerHTML=''}
+function closePanel(){sheet.close();document.body.append($('#toast'));sheet.innerHTML=''}
 sheet.onclick=e=>{if(e.target===sheet){const b=sheet.getBoundingClientRect();if(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom)closePanel()}};
 sheet.addEventListener('cancel',e=>{e.preventDefault();closePanel()});
 function ask(title,msg,a,label){modal(title,`<p>${esc(msg)}</p><div class="grid">${btn("close","Cancel")}${btn(a,label,"primary")}</div>`)}
@@ -177,7 +177,12 @@ function importDeck(){
   list.forEach(c=>c.commander=false);
   for(const n of [a,b])if(n)list.find(c=>c.name===n).commander=true;
   const d={id:Date.now().toString(36),name:$('#name').value.trim()||a||'Deck '+(decks.length+1),list,art:$('#art').checked};
-  if(save('decks',[d,...decks])){decks.unshift(d);start(d)}
+  // An updated printing of the same list can reuse all existing instance IDs.
+  const same=decks.find(old=>old.name===d.name&&old.list.length===list.length&&
+    list.every((c,i)=>c.name===old.list[i].name&&c.commander===old.list[i].commander));
+  if(same)d.id=same.id;
+  const next=[d,...decks.filter(x=>x.id!==d.id)];
+  if(save('decks',next)){decks=next;start(d);if(same)toast('Same deck · saved game restored')}
 }
 
 // Resolve a deck in batches, keeping just reference URLs and text on device.
@@ -187,7 +192,7 @@ async function resolveDeck(d) {
   const missing=[...new Map(d.list.filter(c=>!data[K(c)]).map(c=>[K(c),c])).values()];
   if(!missing.length)return;
   loading.add(d.id);
-  const norm=n=>n.toLowerCase().split(' // ')[0].replace(/[^a-z0-9]/g,'');
+  const norm=n=>n.normalize('NFD').toLowerCase().split(' // ')[0].replace(/[^a-z0-9]/g,'');
   try {
     let queue=missing;
     for(let pass=0;pass<2&&queue.length;pass++){
@@ -218,7 +223,7 @@ async function resolveDeck(d) {
 }
 const labels={board:'Battlefield',library:'Library',hand:'Hand',grave:'Graveyard',exile:'Exile',command:'Command'};
 const entry=id=>g.cards[id].token||deck.list[g.cards[id].ref];
-const info=id=>data[K(entry(id))]||{};
+const info=id=>deck.art===false?{}:data[K(entry(id))]||{};
 const face=id=>info(id).faces?.[+!!g.cards[id].flip]||info(id).faces?.[0];
 function refreshImages(){
   for(const el of document.querySelectorAll('[data-picture]')){
@@ -292,17 +297,24 @@ function arrange(){
   let space=Math.min(h*.8,w*.26,180)*size;
   let cols;
   do{
-    cols=Math.max(1,Math.floor(w/(space*.85)));
+    cols=Math.max(1,Math.floor(w/(space*.96)));
     if(Math.ceil(n/cols)*space<=h||space<=62*size)break;
     space*=.94;
   }while(space>24);
   const rows=Math.ceil(n/cols),dy=Math.max(4,Math.min(space,(h-space)/Math.max(1,rows-1)));
   const scale=Math.min(h-6,space*.91,w*.52);
+  const places=[], locked=g.board.filter(id=>g.cards[id].xy);
+  const open=[];
+  for(let j=0;j<n;j++){
+    const row=Math.floor(j/cols),count=Math.min(cols,n-row*cols);
+    const pos=[w/2+(j%cols-(count-1)/2)*space*.96,h/2+(row-(rows-1)/2)*dy];
+    if(!locked.some(id=>Math.abs(g.cards[id].xy[0]*w-pos[0])<scale*.83&&Math.abs(g.cards[id].xy[1]*h-pos[1])<scale*.83))open.push(pos);
+    else places.push(pos);
+  }
+  const slots=open.concat(places);
   g.board.forEach((id,i)=>{
     let c=g.cards[id],el=mat.querySelector('[data-id="'+id+'"]');
-    const row=Math.floor(i/cols),count=Math.min(cols,n-row*cols);
-    let x=c.xy?c.xy[0]*w:w/2+(i%cols-(count-1)/2)*space*.85;
-    let y=c.xy?c.xy[1]*h:h/2+(row-(rows-1)/2)*dy;
+    const [x,y]=c.xy?[c.xy[0]*w,c.xy[1]*h]:slots.shift();
     const mx=(c.tapped?scale:scale*.715)/2+1,my=(c.tapped?scale*.715:scale)/2+1;
     el.style.cssText=`height:${scale}px;left:${Math.min(w-mx,Math.max(mx,x))}px;top:${Math.min(h-my,Math.max(my,y))}px`;
   });
@@ -450,7 +462,7 @@ function doAction(button){
     case 'count':counterPanel(id);break;
     case 'custom':addCount(id,$('#custom').value.trim(),1);break;
     case 'adjust':addCount(id,button.dataset.k,+t);break;
-    case 'zone':if(v==='library')library();else if(g[v].length===1)inspect(g[v][0]);else gallery(v);break;
+    case 'zone':afterSearch=false;if(v==='library')library();else if(g[v].length===1)inspect(g[v][0]);else gallery(v);break;
     case 'library':library();break;
     case 'search':gallery('library',[...g.library].sort((a,b)=>entry(a).name.localeCompare(entry(b).name)));break;
     case 'shuffle':change(()=>Table.shuffle(g.library),true);toast('Library shuffled');break;
@@ -494,7 +506,7 @@ document.addEventListener('click',e=>{
   const b=e.target.closest('[data-a]');
   if(!b||b.disabled)return;
   if(performance.now()<blockClick&&b.classList.contains('card'))return;
-  if(g?.opening&&g.mulls>1&&!sheet.open&&/^(card|draw|next|tokens|zone)/.test(b.dataset.a))return bottomHand([]);
+  if(g?.opening&&g.mulls>1&&!sheet.open&&/^(card|draw|next|tokens|zone|more)/.test(b.dataset.a))return bottomHand([]);
   doAction(b);
 });
 function resetDrag(){
