@@ -298,7 +298,7 @@ reader.onclick=e=>{
 reader.onclose=()=>{if(!reader.open)reader.replaceChildren()};
 function persist(){save('game.'+deck.id,g)}
 function start(d,fresh=false){
-  closePanel();magnifying=false;deck=d;g=(!fresh&&read('game.'+d.id,null))||Table.game(d);undo=[];redo=[];handMode=1;
+  closePanel();magnifying=false;zoomMode=false;deck=d;g=(!fresh&&read('game.'+d.id,null))||Table.game(d);undo=[];redo=[];handMode=1;
   g.opponents??=[40,40,40];
   save('last',d.id);persist();render();resolveDeck(d);
 }
@@ -338,7 +338,7 @@ function render(){
     <div id="pan" tabindex="0" role="region" aria-label="Battlefield, swipe to explore">
       <div id="surface">${g.board.map(id=>card(id,'permanent')).join('')}</div>
     </div>
-    <output id="pinchLevel" hidden></output>
+    <button id="pinchLevel" data-a="lockZoom" hidden>Done</button>
     <i class="scrollX" aria-hidden="true"></i><i class="scrollY" aria-hidden="true"></i>
     ${g.opening?`<div class="opening"><small>OPENING HAND</small><div class="line">${btn('mull','Mulligan'+(g.mulls?'':' · Free'))}${btn('keep','Keep '+Math.max(0,g.hand.length-Math.max(0,g.mulls-1)),'primary')}</div></div>`:!g.board.length?'<span class="matlabel">Tap a card to play or drag it here</span>':''}</div>
     <nav>${[['next','Next turn'],['draw','Draw'],['tokens','Tokens'],['more','More']].map(([k,t])=>btn(k,icon(k)+t,k==='next'?'primary':'')).join('')}</nav>
@@ -355,6 +355,7 @@ let autoFit=read('autoFit',false);
 function zoomMenu(){
   resetDrag();
   modal('Battlefield zoom',`
+    ${btn('enableZoom','Enable pinch zoom','primary full')}
     <div class="line zoomLine">${ib('zoomOut','minus','Zoom out')}
       <input id="scale" aria-label="Battlefield zoom" type="range" min="5" max="200" step="1">
       ${ib('zoomIn','plus','Zoom in')}</div>
@@ -369,6 +370,7 @@ function zoomMenu(){
   syncZoom();
 }
 function syncZoom(){
+  updateZoomMode();
   const pan=$('#pan'),slider=$('#scale');
   if(!pan||!slider)return;
   const pct=Math.round(pan.zoom*100);
@@ -603,7 +605,7 @@ function doAction(button){
     case 'save':importDeck();break;
     case 'guide':modal('How to play',`<h3>Virtual Playtest</h3><p>Paste a Moxfield export or open a text file. Choose your commander and keep a hand. You handle costs and card effects.</p>
       <p>Tap your life total to track all three opponents. Use the buttons to adjust by 1 or 5, or tap a number to set it directly.</p>
-      <p><b>Tap a hand card</b> for actions, or drag it into play. Tap a permanent to turn it sideways. Hold it or right-click to inspect, attach, copy or move it.</p><p>Pinch the battlefield or use the <b>magnifying glass</b> to zoom. Auto-fit shows the entire board. Turn Auto-fit off to return to your preferred size. Reset returns to 100%. Enable <b>Tap cards to read</b> in the zoom menu for individual previews.</p>
+      <p><b>Tap a hand card</b> for actions, or drag it into play. Tap a permanent to turn it sideways. Hold it or right-click to inspect, attach, copy or move it.</p><p>Pinch zoom starts locked. Open the <b>magnifying glass</b> and choose <b>Enable pinch zoom</b>. Swipe to pan or pinch with two fingers. Card taps and holds pause until you tap <b>Done</b> or the magnifying glass again. Auto-fit shows the entire board. Turn Auto-fit off to return to your preferred size. Reset returns to 100%. Enable <b>Tap cards to read</b> in the zoom menu for individual previews.</p>
       <p>Drag a card onto a zone to move it there. Tap the hand count to expand. Creatures enter at the top, lands at the bottom and other cards in the middle. Swipe across the battlefield in any direction, even over cards.</p>
       <p>To move a permanent, pause until its border lights up, then drag. Keep holding still for card actions. With a mouse, drag directly. Tidy restores the rows and returns to the top left. Next turn untaps everything and draws unless disabled in More.</p>
       <p>Library includes search, scry, mill and reveal. Undo works until you leave the table. Games save automatically in this browser.</p>
@@ -612,7 +614,11 @@ function doAction(button){
     case 'refresh':deck.art=true;save('decks',decks);closePanel();render();resolveDeck(deck);break;
     case 'restart':ask('New opening hand?','Shuffle the entire deck and reset this playtest.','fresh','Restart');break;
     case 'fresh':start(deck,true);break;
-    case 'zoom':zoomMenu();break;
+    case 'zoom':
+      if(zoomMode)setZoomMode(false);else zoomMenu();
+      break;
+    case 'enableZoom':closePanel();setZoomMode(true);break;
+    case 'lockZoom':setZoomMode(false);break;
     case 'zoomIn':setZoom($('#pan').zoom+.1);break;
     case 'zoomOut':setZoom($('#pan').zoom-.1);break;
     case 'resetZoom':setZoom(1);break;
@@ -689,10 +695,25 @@ function bottomHand(ids){
   });
   $('[data-a="bottomDone"]').onclick=()=>change(()=>ids.forEach(i=>Table.move(g,i,'library',false,g.library.length)));
 }
-let drag,blockClick=0;
+let drag,blockClick=0,zoomMode=false;
+function updateZoomMode(){
+  const button=$('.magnifier'),level=$('#pinchLevel');
+  if(!button||!level)return;
+  button.setAttribute('aria-pressed',String(zoomMode||magnifying));
+  button.setAttribute('aria-label',zoomMode?'Lock zoom and resume play':'Battlefield zoom');
+  level.hidden=!zoomMode;
+  if(zoomMode)level.textContent='Done · '+Math.round($('#pan').zoom*100)+'%';
+}
+function setZoomMode(enabled){
+  resetDrag();
+  if(pinch?.changed)save('size',size);
+  fingers.clear();pinch=null;
+  zoomMode=enabled;
+  updateZoomMode();
+}
 // Capture before selection handlers so viewing a card cannot choose it for a mulligan.
 document.addEventListener('click',e=>{
-  if(performance.now()<blockClick&&e.target.closest('#pan')){e.stopPropagation();return}
+  if((zoomMode||pinch||performance.now()<blockClick)&&e.target.closest('#pan')){e.stopPropagation();return}
   if(!magnifying||reader.open)return;
   const source=e.target.closest('button.card,button.result,button.tile');
   if(!source)return;
@@ -718,7 +739,7 @@ function resetDrag(){
 }
 app.oncontextmenu=e=>{
   const card=e.target.closest('[data-id]');
-  if(card){e.preventDefault();resetDrag();inspect(+card.dataset.id)}
+  if(card){e.preventDefault();if(pinch||zoomMode&&card.closest('#pan'))return;resetDrag();inspect(+card.dataset.id)}
 };
 // Own touches only within the battlefield. A second finger cancels every
 // pending tap, long press or drag until both fingers have lifted.
@@ -746,6 +767,8 @@ app.addEventListener('pointerdown',e=>{
   fingers.set(e.pointerId,{x:e.clientX,y:e.clientY});
   if(fingers.size===2){
     resetDrag();
+    // While locked, consume the contact without dispatching a tap or a zoom.
+    if(!zoomMode){pinch={blocked:true};return}
     const m=measure(pan);
     pinch={pan,start:m.distance,zoom:pan.zoom,anchor:anchorAt(pan,m.x,m.y)};
   }
@@ -753,28 +776,25 @@ app.addEventListener('pointerdown',e=>{
 app.addEventListener('pointermove',e=>{
   if(!fingers.has(e.pointerId))return;
   fingers.set(e.pointerId,{x:e.clientX,y:e.clientY});
-  if(!pinch||fingers.size!==2)return;
+  if(!zoomMode||!pinch||pinch.blocked||fingers.size!==2)return;
   const m=measure(pinch.pan);
-  if(!pinch.changed&&Math.abs(m.distance-pinch.start)<4)return;
+  if(!pinch.changed&&Math.abs(m.distance-pinch.start)<Math.max(10,pinch.start*.05))return;
   pinch.changed=true;
   setZoom(pinch.zoom*m.distance/pinch.start,false,{...pinch.anchor,x:m.x,y:m.y});
-  const level=$('#pinchLevel');
-  if(level){level.hidden=false;level.value=Math.round(size*100)+'%'}
+
 },true);
 function endFinger(e){
   if(!fingers.delete(e.pointerId)||!pinch)return;
   blockClick=performance.now()+400;
   if(!fingers.size){
     if(pinch.changed)save('size',size);
-    if($('#pinchLevel'))$('#pinchLevel').hidden=true;
     pinch=null;
   }
 }
 app.addEventListener('pointerup',endFinger,true);
 app.addEventListener('pointercancel',endFinger,true);
 window.addEventListener('blur',()=>{
-  if($('#pinchLevel'))$('#pinchLevel').hidden=true;
-  fingers.clear();pinch=null;resetDrag();
+  setZoomMode(false);
 });
 app.onpointerdown=e=>{
   const el=e.target.closest('[data-id]');
@@ -782,26 +802,30 @@ app.onpointerdown=e=>{
   blockClick=0;
   const pan=e.target.closest('#pan');
   if(!pan && (magnifying||!el))return;
+  const navigating=pan&&zoomMode;
   resetDrag();
   const id=el ? +el.dataset.id : null;
   drag={id,el:el||pan,x:e.clientX,y:e.clientY,hand:g.hand.includes(id),pan,
-    left:pan?.scrollLeft,top:pan?.scrollTop,move:e.pointerType==='mouse'&&!magnifying&&!!el};
+    left:pan?.scrollLeft,top:pan?.scrollTop,move:!navigating&&e.pointerType==='mouse'&&!magnifying&&!!el};
   drag.el.setPointerCapture(e.pointerId);
-  if(!el)return;
+  if(!el||navigating)return;
   if(pan&&!magnifying&&!drag.move)drag.arm=setTimeout(()=>{
     drag.move=true;el.classList.add('lift');
-  },220);
+  },380);
   drag.timer=setTimeout(()=>{
     blockClick=performance.now()+450;resetDrag();
     if(g.opening&&g.mulls>1)bottomHand([]);else inspect(id);
-  },pan?620:425);
+  },pan?720:425);
 };
 const under=e=>document.elementFromPoint(e.clientX,e.clientY)?.closest('#mat,.tile,[data-zone]');
 app.onpointermove=e=>{
   if(!drag||!e.isPrimary)return;
   const d=drag,dx=e.clientX-d.x,dy=e.clientY-d.y;
   if(d.pan&&!d.move){
-    if(!d.panning&&Math.hypot(dx,dy)<7)return;
+    if(!d.panning&&Math.hypot(dx,dy)<7){
+      if(Math.hypot(dx,dy)>=4)clearTimeout(d.arm);
+      return;
+    }
     clearTimeout(d.arm);clearTimeout(d.timer);d.panning=true;
     d.pan.scrollLeft=d.left-dx;d.pan.scrollTop=d.top-dy;
     return;

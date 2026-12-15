@@ -24,9 +24,9 @@ function click(){
 app.onpointerdown(e);app.onpointermove(moved);app.onpointerup(moved);click();
 assert.deepEqual([pan.scrollLeft,pan.scrollTop,tapped,timers.size],[110,110,0,0]);
 app.onpointerdown(e);app.onpointerup(e);click();assert.equal(tapped,1);
-app.onpointerdown(e);timers.get(220)();app.onpointermove(moved);app.onpointerup(moved);click();
+app.onpointerdown(e);timers.get(380)();app.onpointermove(moved);app.onpointerup(moved);click();
 assert.deepEqual([...g.cards[1].xy],[190/170,156/170,1]);assert.equal(tapped,1);
-app.onpointerdown(e);timers.get(620)();app.onpointerup(e);click();assert.equal(opened,1);
+app.onpointerdown(e);timers.get(720)();app.onpointerup(e);click();assert.equal(opened,1);
 context.magnifying=true;
 app.onpointerdown(e);app.onpointermove(moved);app.onpointerup(moved);click();
 assert.deepEqual([pan.scrollLeft,pan.scrollTop,read,tapped],[170,190,0,1]);
@@ -40,12 +40,34 @@ const first={...e,pointerId:1},second={...e,isPrimary:false,pointerId:2,clientX:
 app.pointerdown(first);app.onpointerdown(first);app.pointerdown(second);app.onpointerdown(second);
 assert.equal(timers.size,0);
 app.pointermove({...second,clientX:300});
+assert.equal(zooms.length,0);
+app.pointerup(first);app.onpointerup(first);click();
+app.pointerup(second);app.onpointerup(second);click();
+assert.deepEqual([tapped,opened,saved.size],[1,1,undefined]);
+context.setZoomMode(true);
+app.pointerdown(first);app.onpointerdown(first);
+assert.equal(timers.size,0);
+app.pointerup(first);app.onpointerup(first);click();
+assert.equal(tapped,1);
+app.pointerdown(first);app.onpointerdown(first);app.pointerdown(second);app.onpointerdown(second);
+app.pointermove({...second,clientX:256});
+assert.equal(zooms.length,0);
+app.pointermove({...second,clientX:300});
 assert.equal(zooms[0].v,1.5);
 assert.equal(zooms[0].focus.id,1);
 app.pointerup(second);app.onpointerup(second);app.pointerup(first);app.onpointerup(first);click();
 assert.equal(saved.size,1.5);
 assert.equal(tapped,1);assert.equal(opened,1);
-console.log('Pinch, persistence and drag cancellation passed.');
+context.setZoomMode(false);
+app.pointerdown(first);app.onpointerdown(first);app.pointerup(first);app.onpointerup(first);click();
+assert.equal(tapped,2);
+app.pointerdown(first);app.onpointerdown(first);app.pointerdown(second);app.onpointerdown(second);
+app.pointermove({...second,clientX:370});
+app.pointercancel(second);app.pointerup(first);app.onpointerup(first);click();
+assert.equal(zooms.length,1);
+assert.equal(tapped,2);
+assert.equal(saved.size,1.5);
+console.log('Default zoom lock, two-finger cancellation, zoom mode, pinch threshold and return to play passed.');
 
 // Verify the real viewport calculations with a fixed phone toolbar.
 const board={board:Array.from({length:24},(_,i)=>i+1),cards:{}};
