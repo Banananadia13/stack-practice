@@ -210,7 +210,7 @@ async function resolveDeck(d) {
           const faces=match.image_uris?[match]:match.card_faces||[];
           data[K(c)]={faces:faces.map(f=>f.image_uris?.normal).filter(Boolean),type:match.type_line||'',text:match.oracle_text||match.card_faces?.map(f=>f.oracle_text).join('\n')||''};
         }
-        if(deck===d)refreshImages();
+        if(deck===d){refreshImages();arrange()}
         await new Promise(r=>setTimeout(r,180));
       }
       queue=retry;
@@ -293,31 +293,16 @@ function render(){
 function arrange(){
   const mat=$('#mat');if(!mat)return;
   const w=mat.clientWidth,h=mat.clientHeight;
-  const n=g.board.length;
-  let space=Math.min(h*.8,w*.26,180)*size;
-  let cols;
-  do{
-    cols=Math.max(1,Math.floor(w/(space*.96)));
-    if(Math.ceil(n/cols)*space<=h||space<=62*size)break;
-    space*=.94;
-  }while(space>24);
-  const rows=Math.ceil(n/cols),dy=Math.max(4,Math.min(space,(h-space)/Math.max(1,rows-1)));
-  const scale=Math.min(h-6,space*.91,w*.52);
-  const places=[], locked=g.board.filter(id=>g.cards[id].xy);
-  const open=[];
-  for(let j=0;j<n;j++){
-    const row=Math.floor(j/cols),count=Math.min(cols,n-row*cols);
-    const pos=[w/2+(j%cols-(count-1)/2)*space*.96,h/2+(row-(rows-1)/2)*dy];
-    if(!locked.some(id=>Math.abs(g.cards[id].xy[0]*w-pos[0])<scale*.83&&Math.abs(g.cards[id].xy[1]*h-pos[1])<scale*.83))open.push(pos);
-    else places.push(pos);
-  }
-  const slots=open.concat(places);
-  g.board.forEach((id,i)=>{
-    let c=g.cards[id],el=mat.querySelector('[data-id="'+id+'"]');
-    const [x,y]=c.xy?[c.xy[0]*w,c.xy[1]*h]:slots.shift();
-    const mx=(c.tapped?scale:scale*.715)/2+1,my=(c.tapped?scale*.715:scale)/2+1;
-    el.style.cssText=`height:${scale}px;left:${Math.min(w-mx,Math.max(mx,x))}px;top:${Math.min(h-my,Math.max(my,y))}px`;
+  if(!w||!h)return;
+  const cards=g.board.map(id=>{
+    const c=g.cards[id];
+    return {id,xy:c.xy,tapped:c.tapped,row:Table.rowFor(c,entry(id),info(id).type)};
   });
+  const {positions,scale}=Table.layout(cards,w,h,size);
+  for(const el of mat.querySelectorAll('.permanent')){
+    const [x,y]=positions.get(+el.dataset.id);
+    el.style.cssText=`height:${scale}px;left:${x}px;top:${y}px`;
+  }
 }
 window.addEventListener('resize',arrange);
 function inspect(id,details=false){
@@ -423,7 +408,7 @@ function doAction(button){
     case 'save':importDeck();break;
     case 'guide':modal('How to play',`<h3>Virtual Playtest</h3><p>Paste a Moxfield export or open a text file. Choose your commander and keep a hand. You handle costs and card effects.</p>
       <p><b>Tap a hand card</b> for actions, or drag it into play. Tap a permanent to turn it sideways. Hold it or right-click to inspect, attach, copy or move it.</p>
-      <p>Drag a card onto a zone to move it there. Tap the hand count to expand. Tidy resets positions. Next turn untaps everything and draws unless disabled in More.</p>
+      <p>Drag a card onto a zone to move it there. Tap the hand count to expand. Creatures enter at the top, lands at the bottom and other cards in the middle. Drag a permanent to reposition it. Tidy restores the rows. Next turn untaps everything and draws unless disabled in More.</p>
       <p>Library includes search, scry, mill and reveal. Undo works until you leave the table. Games save automatically in this browser.</p>
       <h3>Physical Practice</h3><p>Use your real deck and track the table while simulated opponents interact. The two modes save separately.</p>${btn('close','Got it','primary full')}`);break;
     case 'more':more();break;
@@ -554,8 +539,8 @@ app.onpointerup=e=>{
   if(target.id==='mat'){
     const b=target.getBoundingClientRect();
     change(()=>{
-      if(!g.board.includes(id))Table.move(g,id,'board');
-      else {g.board.splice(g.board.indexOf(id),1);g.board.push(id)}
+      if(!g.board.includes(id))return Table.move(g,id,'board');
+      g.board.splice(g.board.indexOf(id),1);g.board.push(id);
       g.cards[id].xy=[(e.clientX-b.left)/b.width,(e.clientY-b.top)/b.height];
     });
   }else{

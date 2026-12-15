@@ -59,6 +59,57 @@ const Table = (() => {
     for(const id of g.board)g.cards[id].tapped=false;
     if(draw&&g.library.length)move(g,g.library[0],'hand');
   }
-  return {parse,shuffle,game,zone,move,mull,next,zones};
+  function rowFor(c,entry,type=''){
+    if(c.token)return c.token.pt ? 0 : 1;
+    const faces=type.split(/\s+\/\/\s+/);
+    const front=faces[c.flip?1:0] || faces[0];
+    const types=front.split(' — ')[0];
+    if(/\bCreature\b/i.test(types))return 0;
+    if(/\bLand\b/i.test(types))return 2;
+    if(!types && /^(Snow-Covered )?(Plains|Island|Swamp|Mountain|Forest|Wastes)$/i.test(entry.name))return 2;
+    return 1;
+  }
+
+  // Keep the three bands stable as cards enter and leave. Manual drags are
+  // stored in fractions of the mat so they survive a change in orientation.
+  function layout(items,w,h,size=1){
+    const rows=[[],[],[]], locked=[], positions=new Map();
+    for(const card of items){
+      if(card.xy)locked.push(card);
+      else rows[card.row].push(card);
+    }
+    const band=h/3;
+    const busiest=Math.max(1,...rows.map(row=>row.length));
+    const scale=Math.max(1,Math.min(band-4,164*size,band*.94*size,locked.length ? (w-12)/3 : w-6,
+      Math.max(58*size,(w-6)/busiest-4)));
+    const bound=(value,limit,pad)=>Math.max(pad,Math.min(limit-pad,value));
+    for(const c of locked){
+      const x=bound(c.xy[0]*w,w,scale*(c.tapped ? .5 : .358)+1);
+      const y=bound(c.xy[1]*h,h,scale*(c.tapped ? .358 : .5)+1);
+      positions.set(c.id,[x,y]);
+    }
+    rows.forEach((row,r)=>{
+      if(!row.length)return;
+      const y=(r+.5)*band;
+      const blocked=locked.map(c=>positions.get(c.id)).filter(p=>Math.abs(p[1]-y)<scale+2);
+      const free=(x)=>!blocked.some(p=>Math.abs(p[0]-x)<scale+2);
+      // Reserve space for sideways cards, fanning only on crowded rows.
+      const step=Math.min(scale+5,(w-scale-4)/Math.max(1,row.length-1));
+      let xs=row.map((_,i)=>w/2+(i-(row.length-1)/2)*step);
+      if(blocked.length && !xs.every(free)){
+        for(const spacing of [scale+4,scale*.76,scale*.5,scale*.3]){
+          const cols=1+Math.floor((w-scale-4)/spacing);
+          const slots=Array.from({length:cols},(_,i)=>w/2+(i-(cols-1)/2)*spacing).filter(free);
+          if(slots.length>=row.length){
+            xs=slots.sort((a,b)=>Math.abs(a-w/2)-Math.abs(b-w/2)).slice(0,row.length).sort((a,b)=>a-b);
+            break;
+          }
+        }
+      }
+      row.forEach((c,i)=>positions.set(c.id,[xs[i],y]));
+    });
+    return {positions,scale};
+  }
+  return {parse,shuffle,game,zone,move,mull,next,zones,rowFor,layout};
 })();
 if(typeof module!=='undefined')module.exports=Table;
