@@ -167,3 +167,28 @@ footer{display:flex;gap:6px;min-width:0;align-items:stretch;min-height:0}
 }
 @media(max-width:365px){.bar button{min-width:32px}.turn{padding-inline:4px}}
 input,textarea{-webkit-user-select:text;user-select:text}
+
+/* Reading a card never rotates the preview, even when the permanent is tapped. */
+.magnifier[aria-pressed=true]{color:#211837;background:var(--accent);border-color:var(--accent)}
+.table:has(.magnifier[aria-pressed=true]) .card{cursor:zoom-in}
+#reader{width:min(1060px,calc(100vw - var(--l) - var(--r)));height:min(740px,calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom)));flex-direction:row;padding:8px;gap:8px}
+#reader::backdrop{background:#080711dc}
+#reader .readImage{height:100%;width:auto;max-width:52%;aspect-ratio:5/7;min-height:0;padding:0;border:0;border-radius:6%;background:none;cursor:zoom-out;align-self:center;flex:none}
+#reader .readImage .picture{height:auto;max-height:100%}
+#reader section{display:flex;flex-direction:column;min-width:0;flex:1;overflow:hidden;padding:0 8px 6px}
+#reader header{padding:0 0 8px;gap:4px}
+#reader h2{white-space:normal;font-size:clamp(20px,2.7vw,30px);overflow-wrap:anywhere}
+.readText{overflow:auto;overscroll-behavior:contain;padding:12px 0;flex:1;min-height:0;-webkit-user-select:text;user-select:text}
+#readType{color:var(--accent);font-size:16px}
+#readRules{color:var(--ink);font-size:clamp(18px,2.3vw,24px);line-height:1.46;margin:8px 0;overflow-wrap:anywhere}
+.readAction{align-self:flex-start}
+@media (orientation:portrait){
+  #reader{flex-direction:column;align-items:center;height:calc(100dvh - 32px - env(safe-area-inset-top) - env(safe-area-inset-bottom))}
+  #reader .readImage{max-width:100%;height:auto;width:min(100%,36dvh);max-height:55%}
+  #reader section{width:100%;min-height:0;padding:0 6px}
+  #reader header{padding-bottom:2px}
+  #reader h2{font-size:20px}
+  .readText{padding:6px 0}
+  .readAction{width:100%}
+}
+@media(max-width:365px){.bar .line.right button,.bar .life button{min-width:30px;padding-inline:3px}}

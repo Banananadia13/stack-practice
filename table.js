@@ -226,6 +226,7 @@ const entry=id=>g.cards[id].token||deck.list[g.cards[id].ref];
 const info=id=>deck.art===false?{}:data[K(entry(id))]||{};
 const face=id=>info(id).faces?.[+!!g.cards[id].flip]||info(id).faces?.[0];
 function refreshImages(){
+  if(reader.open)updateReading(+$('#reader [data-picture]').dataset.picture);
   for(const el of document.querySelectorAll('[data-picture]')){
     const id=+el.dataset.picture;
     if(!g.cards[id]||el.querySelector('img'))continue;
@@ -249,9 +250,45 @@ function card(id,cls=''){
   if(c.flip&&!info(id).faces?.[1])badges.push('Flipped');
   return btn('card:'+id,picture(id)+(badges.length?`<em>${badges.join(' · ')}</em>`:''),'card '+cls+(c.tapped?' tapped':'')+(c.flip&&!info(id).faces?.[1]?' flipped':''),`aria-label="${esc(name+(c.tapped?', tapped':''))}" data-id="${id}"`);
 }
+// Keep reading separate from the game's undo stack and any open zone picker.
+let magnifying=false;
+const reader=$('#reader');
+function updateReading(id){
+  const part=info(id),card=entry(id);
+  $('#readType').textContent=part.type||'';
+  $('#readRules').textContent=part.text||card.pt||'';
+}
+function magnify(id,source){
+  const selection=source.hasAttribute('data-bottom')||/^(mark|bindTo):/.test(source.dataset.a||'');
+  reader.innerHTML=`
+    <button class="readImage" aria-label="Close enlarged card">${picture(id)}</button>
+    <section>
+      <header><h2 id="readTitle">${esc(entry(id).name)}</h2>
+        <button class="flat exitRead" aria-label="Close card reader" autofocus>${icon('close')}</button>
+      </header>
+      <div class="readText"><strong id="readType"></strong><p id="readRules" class="rules"></p></div>
+      <button class="readAction">${selection?'Toggle selection':'Card actions'}</button>
+    </section>`;
+  $('.readAction').onclick=()=>{
+    reader.close();
+    if(selection){
+      if(source.hasAttribute('data-bottom'))source.onclick();
+      else doAction(source);
+      return;
+    }
+    afterSearch=!!$('#after')?.checked;
+    inspect(id);
+  };
+  reader.showModal();
+  refreshImages();
+}
+reader.onclick=e=>{
+  if(e.target===reader||e.target.closest('.exitRead,.readImage'))reader.close();
+};
+reader.onclose=()=>{if(!reader.open)reader.replaceChildren()};
 function persist(){save('game.'+deck.id,g)}
 function start(d,fresh=false){
-  closePanel();deck=d;g=(!fresh&&read('game.'+d.id,null))||Table.game(d);undo=[];redo=[];handMode=1;
+  closePanel();magnifying=false;deck=d;g=(!fresh&&read('game.'+d.id,null))||Table.game(d);undo=[];redo=[];handMode=1;
   save('last',d.id);persist();render();resolveDeck(d);
 }
 function change(fn,keepOpening=false){
@@ -276,7 +313,7 @@ function render(){
     ${ib('home','back','Home','flat')}<strong class="deckname">${esc(deck.name)}</strong>
     <b class="turn">Turn ${g.turn}</b>
     <div class="life">${ib('life:-1','minus','Lose life','flat')}${btn('lifeSet',g.life,'flat')}${ib('life:1','plus','Gain life','flat')}</div>
-    <div class="line right">${ib('undo','undo','Undo','flat',undo.length?'':'disabled')}${ib('redo','redo','Redo','flat',redo.length?'':'disabled')}${ib('tidy','tidy','Tidy battlefield','flat')}</div>
+    <div class="line right">${ib('undo','undo','Undo','flat',undo.length?'':'disabled')}${ib('redo','redo','Redo','flat',redo.length?'':'disabled')}${ib('tidy','tidy','Tidy battlefield','flat')}${ib('magnify','search','Magnify cards','flat magnifier','aria-pressed="'+magnifying+'"')}</div>
   </header>
   <div class="playarea">
     <div id="mat">${g.board.map(id=>card(id,'permanent')).join('')}
@@ -407,7 +444,7 @@ function doAction(button){
     case 'import':importer();break;
     case 'save':importDeck();break;
     case 'guide':modal('How to play',`<h3>Virtual Playtest</h3><p>Paste a Moxfield export or open a text file. Choose your commander and keep a hand. You handle costs and card effects.</p>
-      <p><b>Tap a hand card</b> for actions, or drag it into play. Tap a permanent to turn it sideways. Hold it or right-click to inspect, attach, copy or move it.</p>
+      <p><b>Tap a hand card</b> for actions, or drag it into play. Tap a permanent to turn it sideways. Hold it or right-click to inspect, attach, copy or move it.</p><p>Turn on the <b>magnifying glass</b> to read cards with a tap. Tap the enlarged image to close it. Turn the magnifier off to play normally.</p>
       <p>Drag a card onto a zone to move it there. Tap the hand count to expand. Creatures enter at the top, lands at the bottom and other cards in the middle. Drag a permanent to reposition it. Tidy restores the rows. Next turn untaps everything and draws unless disabled in More.</p>
       <p>Library includes search, scry, mill and reveal. Undo works until you leave the table. Games save automatically in this browser.</p>
       <h3>Physical Practice</h3><p>Use your real deck and track the table while simulated opponents interact. The two modes save separately.</p>${btn('close','Got it','primary full')}`);break;
@@ -415,6 +452,11 @@ function doAction(button){
     case 'refresh':deck.art=true;save('decks',decks);closePanel();render();resolveDeck(deck);break;
     case 'restart':ask('New opening hand?','Shuffle the entire deck and reset this playtest.','fresh','Restart');break;
     case 'fresh':start(deck,true);break;
+    case 'magnify':
+      resetDrag();
+      magnifying=!magnifying;
+      button.setAttribute('aria-pressed',String(magnifying));
+      break;
     case 'undo':travel(undo,redo);break;
     case 'redo':travel(redo,undo);break;
     case 'hide':handMode=handMode?0:1;render();break;
@@ -487,6 +529,19 @@ function bottomHand(ids){
   $('[data-a="bottomDone"]').onclick=()=>change(()=>ids.forEach(i=>Table.move(g,i,'library',false,g.library.length)));
 }
 let drag,blockClick=0;
+// Capture before selection handlers so viewing a card cannot choose it for a mulligan.
+document.addEventListener('click',e=>{
+  if(!magnifying||reader.open)return;
+  const source=e.target.closest('button.card,button.result,button.tile');
+  if(!source)return;
+  const zone=source.dataset.a?.split(':')[1];
+  const id=source.classList.contains('tile')
+    ? (zone!=='library'&&g[zone]?.length===1?g[zone][0]:null)
+    : Number(source.querySelector('[data-picture]')?.dataset.picture);
+  if(!id)return;
+  e.stopPropagation();
+  magnify(id,source);
+},true);
 document.addEventListener('click',e=>{
   const b=e.target.closest('[data-a]');
   if(!b||b.disabled)return;
@@ -505,7 +560,7 @@ app.oncontextmenu=e=>{
 };
 app.onpointerdown=e=>{
   const el=e.target.closest('[data-id]');
-  if(!el||!e.isPrimary||e.button!==0||sheet.open)return;
+  if(magnifying||!el||!e.isPrimary||e.button!==0||sheet.open)return;
   resetDrag();
   const id=+el.dataset.id;
   drag={id,el,x:e.clientX,y:e.clientY,hand:g.hand.includes(id)};
