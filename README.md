@@ -58,3 +58,7 @@ For each release, update the shell cache name in sw.js and keep the worker's fil
 ### Import multiple decks for offline play
 
 In the installed app, choose Offline → Import & save offline and select a Stack Practice JSON backup. Keep the app open on Wi-Fi to download the selected decks from Scryfall. Check for Ready next to each deck before disconnecting. Missing cards are listed after an incomplete save. Reimporting the same lists retries downloads without replacing existing games.
+
+### Preloaded decks
+
+Omnath, Mmmmm, Mud gang and Reanimate 101 are included as public deck lists. Omnath contains 102 cards as supplied. In Offline, select Download all 4 decks to save the cards over Wi-Fi. Existing matching lists keep their games. Removing a preloaded deck hides it until you choose Download all 4 decks again. Run node tests/preloaded.cjs to check first launch and repeated downloads.

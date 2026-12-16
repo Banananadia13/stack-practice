@@ -62,6 +62,8 @@ function displayOffline(){
   all.textContent=job?'Saving…':ready?'Check downloads':'Save all offline';
   $('#loadLists').disabled=!!job;
   $('#offlineImport').disabled=!!job;
+  const pack=$('#downloadPack');
+  if(pack)pack.disabled=!!job;
 }
 async function scanOffline(){
   try{
@@ -74,6 +76,7 @@ async function scanOffline(){
 function offlinePanel(){
   modal('Offline play',`
     <div class="offlineSummary"><strong id="offlineState" role="status"></strong><small id="offlineNote"></small></div>
+    ${packControls()}
     <div class="rows" id="offlineRows"></div>
     ${btn('saveOffline','Save all offline','primary full','disabled')}
     ${btn('import',icon('plus')+'Import deck','full')}
@@ -85,6 +88,8 @@ function offlinePanel(){
     <label class="pick">Import lists<input id="loadLists" type="file" accept=".json,application/json"></label></div>
     </details>
     <p class="hint">On iPhone, add Stack Practice to your Home Screen first. Open it there to save your cards. Clearing site data removes downloads.</p>`);
+  const pack=$('#downloadPack');
+  if(pack)pack.onclick=()=>loadStarterDecks(true);
   $('#offlineImport').onchange=e=>importLists(e.target.files[0],true);
   $('#loadLists').onchange=e=>importLists(e.target.files[0]);
   displayOffline();
@@ -181,33 +186,69 @@ function cleanLists(bundle){
     return {id:Date.now().toString(36)+'x'+i,name:d.name.slice(0,160),list,art:d.art!==false};
   });
 }
+function addDecks(lists){
+  const key=d=>JSON.stringify([d.name,d.list.map(c=>[K(c),!!c.commander])]);
+  const known=new Map(decks.map(d=>[key(d),d]));
+  const additions=[],selected=new Set();
+  for(const d of lists){
+    const k=key(d);
+    if(!known.has(k)){known.set(k,d);additions.push(d)}
+    selected.add(known.get(k));
+  }
+  if(additions.length){
+    const updated=[...additions,...decks];
+    if(!save('decks',updated))return null;
+    decks=updated;
+
+  }
+  return {count:additions.length,selected:[...selected]};
+}
+async function downloadDecks(selected){
+  problem='';
+  if(!deck)home();
+  offlinePanel();
+  await scanOffline();
+  if(!shell)return toast('Lists saved. Reconnect and tap Save all offline.');
+  await saveOffline(null,selected);
+}
 async function importLists(file,download=false){
   if(!file||job)return;
   try{
     if(file.size>4000000)throw Error();
-    const lists=cleanLists(JSON.parse(await file.text()));
-    const key=d=>JSON.stringify([d.name,d.list.map(c=>[K(c),!!c.commander])]);
-    const known=new Set(decks.map(key));
-    const additions=lists.filter(d=>{const k=key(d);if(known.has(k))return false;known.add(k);return true});
-    if(additions.length){
-      const updated=[...additions,...decks];
-      if(!save('decks',updated))return;
-      decks=updated;
-      if(!deck)home();
-    }
+    const result=addDecks(cleanLists(JSON.parse(await file.text())));
+    if(!result)return;
+    if(download)return await downloadDecks(result.selected);
+    if(!deck)home();
     problem='';
     offlinePanel();
-    if(download){
-      const selected=new Set(lists.map(key));
-      await scanOffline();
-      if(!shell)return toast('Lists saved. Reconnect and tap Save all offline.');
-      await saveOffline(null,decks.filter(d=>selected.has(key(d))));
-    }else toast(additions.length?'Imported '+additions.length+' deck list(s). Tap Save all offline.':'These decks are already here.');
+    toast(result.count?'Imported '+result.count+' deck list(s). Tap Save all offline.':'These decks are already here.');
   }catch{toast('Choose a Stack Practice deck export (.json).')}
+}
+
+function packControls(){
+  if(typeof starterDecks==='undefined')return '';
+  return `<div style="margin:14px 0">
+    <button class="primary full" id="downloadPack">${icon('download')}Download all 4 decks</button>
+    <small>${starterDecks.map(([name])=>esc(name)).join(' · ')}</small>
+  </div>`;
+}
+async function loadStarterDecks(download){
+  if(job||typeof starterDecks==='undefined')return;
+  const lists=starterDecks.map(([name,raw],i)=>{
+    const {list,bad}=Table.parse(raw);
+    if(bad.length||!list.length||list.filter(c=>c.commander).length!==1)throw Error('Invalid preloaded list');
+    return {id:Date.now().toString(36)+'p'+i,name,list,art:true};
+  });
+  const result=addDecks(lists);
+  if(!result)return;
+  save('starterPack',1);
+  if(download)return downloadDecks(result.selected);
+  if(result.count&&!deck&&!sheet.open)home();
 }
 window.addEventListener?.('online',()=>{if(!job)scanOffline()});
 if('serviceWorker' in navigator){
   navigator.serviceWorker.addEventListener('controllerchange',()=>{if(!job)scanOffline()});
   navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).catch(()=>{}).finally(scanOffline);
 }else{checked=true}
+if(typeof starterDecks!=='undefined'&&!read('starterPack',0))loadStarterDecks(false);
 if(location.hash==='#offline')offlinePanel();
