@@ -1,11 +1,11 @@
 // Bump the shell revision on each release. Downloaded decks survive shell upgrades.
 'use strict';
-const SHELL='stack-practice-shell-14';
+const SHELL='stack-practice-shell-15';
 const ART='stack-practice-cards-v1';
 const root=self.registration.scope;
 const files=[
-  'index.html','multiplayer.js?v=14','manifest.webmanifest','mark.svg','mat.svg','physical.svg','virtual.svg',
-  'engine.js?v=14','table.js?v=14','table.css?v=14','preloaded.js?v=13','offline.js?v=13',
+  'index.html','multiplayer.js?v=15','manifest.webmanifest','mark.svg','mat.svg','physical.svg','virtual.svg',
+  'engine.js?v=14','table.js?v=14','table.css?v=15','preloaded.js?v=13','offline.js?v=13',
   'physical.html','upgrade.js','trackers.js','compact.js','battlefield.js',
   'effects.js','blockers.js','creature-editor.js','combat-rules.js','combat.js'
 ];

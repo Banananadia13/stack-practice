@@ -22,7 +22,7 @@ function device(name,code=''){
   const deck={id:'test',name,list:[{name:'Commander',commander:true},...Array.from({length:20},(_,i)=>({name:name+' secret '+i}))]};
   const store={},inputs={'#mpName':name,'#mpDeck':'test','#mpLife':40,'#mpCode':code};
   const ctx=vm.createContext({Table,Peer,reader:{},crypto,window:{Peer},location:{hash:''},setTimeout(){},setInterval(){},clearInterval(){},clearTimeout(){},
-    sheet:{},esc:String,btn:()=>'',modal(){},toast(){},home(){},closePanel(){},render(){},resolveDeck(){},lookup:()=>deck,
+    sheet:{querySelectorAll:()=>[]},labels:{command:'Command',grave:'Graveyard',exile:'Exile'},esc:String,btn:(a,l,cl)=>'<button class="'+cl+'" data-a="'+a+'">'+l+'</button>',modal(title,html){ctx.html=html},toast(){},home(){},closePanel(){},render(){},resolveDeck(){},lookup:()=>deck,
     read:k=>structuredClone(store[k]),save:(k,v)=>store[k]=structuredClone(v),deck:null,g:null,undo:[],redo:[],magnifying:false,zoomMode:false,handMode:1,autoDraw:true,
     $:k=>k in inputs?{value:inputs[k]}:null,entry:id=>ctx.g.cards[id].token||deck.list[ctx.g.cards[id].ref],info:()=>({}),face:()=>'',change:fn=>{fn();ctx.window.Friends.publish()}});
   const src=fs.readFileSync(__dirname+'/../multiplayer.js','utf8');
@@ -65,5 +65,20 @@ function device(name,code=''){
  current.click('pass');await tick();assert(group.every(d=>d.debug().room.turn===2));
  const old=c.ctx.g.hand.join();c.click('pause');await tick();c.click('resume');await tick();
  assert.equal(c.ctx.g.hand.join(),old);assert.equal(c.debug().room.turn,2);
+ const types=['Land','Artifact','Artifact Creature — Construct','Sorcery // Land'];
+ const ids=a.ctx.g.hand.slice(0,4);
+ a.ctx.info=i=>({type:types[ids.indexOf(i)]||''});
+ for(const i of ids)Table.move(a.ctx.g,i,'board');
+ a.ctx.g.cards[ids[2]].tapped=true;
+ a.ctx.g.cards[ids[3]].flip=true;
+ a.f.publish();await tick();
+ b.click('board:'+id(a));
+ const html=b.ctx.html;
+ const positions=['Creatures · 1',a.ctx.entry(ids[2]).name,'Other permanents · 2',a.ctx.entry(ids[1]).name,'Lands · 2',a.ctx.entry(ids[0]).name,a.ctx.entry(ids[3]).name,'Command · 1'].map(k=>html.indexOf(k+'<'));
+ assert(positions.every((n,i)=>n>=0&&(!i||n>positions[i-1])),positions.join(','));
+ assert(html.includes('mpTapped'));
+ b.click('inspect:'+id(a)+':'+ids[2]);assert(b.ctx.html.includes('Goad'));
+ b.click('board:'+id(c));assert(b.ctx.html.includes('Creatures · 0'));
+ console.log('Opponent rows, flipped land, tapped creature, inspect and player switching passed.');
  console.log('Four devices, admission, privacy, concurrent life, goad, private reveal, cast request, turn pass and resume passed.');
 })().catch(e=>{console.error(e);process.exitCode=1});

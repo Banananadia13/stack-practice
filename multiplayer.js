@@ -25,7 +25,7 @@ const Friends=(()=>{
   const stages=['Upkeep','Draw','Main 1','Combat','Main 2','End'];
   const pack=(id)=>{
     const c=g.cards[id],e=entry(id),part=info(id);
-    return {id,name:e.name,pt:e.pt||'',type:part.type||'',text:part.text||'',art:face(id)||'',
+    return {id,row:Table.rowFor(c,e,part.type),name:e.name,pt:e.pt||'',type:part.type||'',text:part.text||'',art:face(id)||'',
       tapped:!!c.tapped,counters:c.counters||{},effect:c.effect??(g.board.includes(id)?reminders.get(e.name)||'':''),goad:c.goad||'',borrowed:c.borrowed||'',
       attachment:c.parent&&g.board.includes(c.parent)?entry(c.parent).name:''};
   };
@@ -313,10 +313,28 @@ const Friends=(()=>{
       <p>Recent actions</p>${room.log.slice(0,12).map(t=>'<small>'+esc(t)+'</small>').join('')}
       ${action('pause','Return home & save','full')}${action('exit',host?'End room':'Leave room','danger full')}`);
   }
+  function battlefield(id,cards){
+    const lanes=[[],[],[]];
+    for(const c of cards){
+      const lane=[0,1,2].includes(c.row)?c.row:Table.rowFor(c.pt?{token:c}:{},c,String(c.type||''));
+      lanes[lane].push(c);
+    }
+    return '<div class="mpMat">'+lanes.map((lane,i)=>
+      '<div class="mpLane"><div class="mpHeading">'+['Creatures','Other permanents','Lands'][i]+' · '+lane.length+'</div>'+
+      '<div class="mpStrip">'+lane.map(c=>{
+        const states=[c.tapped?'Tapped':'',c.goad?'Goaded':'',c.attachment?'On '+c.attachment:'',
+          ...Object.entries(c.counters||{}).map(([k,n])=>k+' ×'+n)].filter(Boolean);
+        return action('inspect:'+id+':'+c.id,
+          '<span class="mpFace">'+imageOf(c)+'</span><span class="mpCaption">'+esc(c.name)+(c.pt?' '+esc(c.pt):'')+'</span>'+
+          (states.length?'<span class="mpStatus">'+esc(states.join(' · '))+'</span>':''),
+          'mpPermanent'+(c.tapped?' mpTapped':''));
+      }).join('')+'</div></div>').join('')+'</div>';
+  }
   function board(id){
     const p=player(id),s=p?.state;
     if(!s)return toast('Waiting for that board.');
-    const zones=['board','command','grave','exile'].map(z=>s[z].length?`
+    const offsets=view===id?[...sheet.querySelectorAll('.mpStrip')].map(el=>el.scrollLeft):[];
+    const zones=['command','grave','exile'].map(z=>s[z].length?`
       <strong>${labels[z]} · ${s[z].length}</strong>
       <div class="mpCards">${s[z].map(c=>action('inspect:'+id+':'+c.id,
         imageOf(c)+'<span>'+esc(c.name)+' '+esc(c.pt||'')+'</span>'+
@@ -326,10 +344,12 @@ const Friends=(()=>{
     live(id,p.name+' · '+p.life+' life',`
       <div class="line">${action('totals','Life')}${action('control','Table')}${action('back','My board')}</div>
       <p>${esc(s.hand)} in hand · ${esc(s.library)} in library ${s.opening?'· Mulligan':''}</p>
+      ${battlefield(id,s.board)}
       <small>Commander damage · ${room.players.filter(o=>o!==p).map(o=>esc(o.name)+' '+(p.damage[o.id]||0)+'/21').join(' · ')}</small>
       ${p!==me()?action('damage:'+id,'My commander damage','full'):''}
       ${p!==me()&&s.hand?action('reveal:'+id,'Request hand reveal','full'):''}
-      ${zones||'<p>Empty battlefield</p>'}`);
+      ${zones}`);
+    sheet.querySelectorAll('.mpStrip').forEach((el,i)=>el.scrollLeft=offsets[i]||0);
   }
   const options={receive:'Put borrowed card into play',destroy:'Destroy',exile:'Exile',bounce:'Return to hand',tap:'Tap / untap',goad:'Goad',cast:'Cast with permission',discard:'Discard',reveal:'Reveal cards'};
   function requestLabel(m){
@@ -339,6 +359,9 @@ const Friends=(()=>{
     if(!c)return toast('Card moved.');
     const ops=z==='board'?['destroy','exile','bounce','tap','goad']:z==='hand'?['discard','cast']:['cast'];
     modal(c.name,`<div class="mpDetail">${imageOf(c)}<div><strong>${esc(c.type)}</strong><p class="rules">${esc(c.text||c.pt)}</p>
+      ${c.tapped?'<p>Tapped</p>':''}
+      ${c.attachment?'<p>Attached to '+esc(c.attachment)+'</p>':''}
+      ${Object.entries(c.counters||{}).map(([k,n])=>'<small>'+esc(k)+' ×'+esc(n)+'</small>').join('')}
       ${c.borrowed?'<p>Owner · '+esc(c.borrowed)+'</p>':''}
       ${c.goad?'<p>Goaded by '+esc(player(c.goad)?.name||'opponent')+'</p>':''}
       ${p!==me()?'<div class="grid">'+ops.map(op=>action('ask:'+p.id+':'+c.id+':'+z+':'+op,options[op])).join('')+'</div>':''}
