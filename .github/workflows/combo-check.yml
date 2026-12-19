@@ -1,0 +1,19 @@
+name: Check offline combo hints
+on:
+  workflow_dispatch:
+  push:
+    paths: ['combos.js','spellbook-worker.js','tests/browser/combos.cjs','.github/workflows/combo-check.yml']
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - run: |
+          npm install --ignore-scripts --no-save playwright-core@1.55.0
+          python3 -m http.server 8765 --bind 127.0.0.1 >/dev/null 2>&1 &
+          node tests/browser/combos.cjs

@@ -70,3 +70,9 @@ For 2–6 friends, open Multiplayer Table, enter a display name and choose a loc
 Tap a player to see public cards and request actions. Hand and library contents stay on their device. Approved random hand reveals go directly to the requester. Exile is public. For borrowed cards the owner retains the original in exile and the caster accepts a stand-in. Handle returns, combat, costs, triggers and other rules together. Hold a permanent and select Track effect for a shared reminder. Use Table for phases, the manual stack and life totals. Undo is limited to solo play.
 
 Rooms use PeerJS signalling and WebRTC, with no dedicated relay or host migration. Use a trusted group and an internet connection that allows peer connections. Multiplayer libraries load only when connecting. Solo modes still work with the offline shell and downloaded decks. Run node tests/rooms.cjs for a simulated four-player session.
+
+### Offline combo hints
+
+In Virtual Playtest, tap the chain icon beside zoom and choose Download & enable. Tap the chain again to toggle hints. Open More → Combo hints & downloads to browse, refresh or remove this deck's saved results. Orange marks a card involved in a deck combo. Tap for steps, hold for actions. Current zones are shown without revealing library order. Hints do not evaluate game legality or automatically execute a combo.
+
+A weekly workflow processes the public [Commander Spellbook](https://commanderspellbook.com/) export on the spellbook-data branch. On demand a browser worker streams the compressed index, checks named cards, quantities and commander requirements locally and stores matching lines in IndexedDB. Variants with unnamed template requirements are excluded. This separate per-device download is independent of card art and game saves. Run node tests/combos.cjs for local checks.

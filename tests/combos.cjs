@@ -1,0 +1,20 @@
+const assert=require('node:assert/strict');
+const {scan}=require('../spellbook-worker.js');
+const records=require('../tools/index-spellbook.cjs');
+const row={id:'1',description:'Repeat "this" } [',produces:[{feature:{name:'Draw'}}],uses:[{card:{name:"Mox"},zoneLocations:['B']},{card:{name:"Spell // Land"},zoneLocations:['H'],mustBeCommander:true}]};
+(async()=>{
+ const packet=Buffer.from(JSON.stringify({variants:[row,{...row,id:'2',requires:[{}]}]}));
+ const chunks=records([packet.subarray(0,19),packet.subarray(19,69),packet.subarray(69)]);
+ const header=(await chunks.next()).value;
+ const line=(await chunks.next()).value;
+ assert.equal(JSON.parse(line).steps,row.description);
+ const deck=[{name:'mox'},{name:'Spell / Land',commander:true}];
+ const test=(d,content=line,end='{"count":1}\n')=>scan(new Blob([header,content,end]).stream(),d,()=>{});
+ assert.equal((await test(deck)).length,1);
+ assert.equal((await test(deck.slice(1))).length,0);
+ assert.equal((await test([deck[0],{name:'Spell'}])).length,0);
+ const v=JSON.parse(line);v.uses[0].quantity=2;
+ assert.equal((await test(deck,JSON.stringify(v)+'\n')).length,0);
+ await assert.rejects(test(deck,line,''));
+ console.log('Spellbook matching, commander, quantity, split cards and truncated data passed');
+})();

@@ -2,6 +2,7 @@
 const $=s=>document.querySelector(s), app=$('#app'), sheet=$('#sheet');
 const esc=s=>String(s??'').replace(/[<>&"']/g,x=>({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;',"'":'&#39;'}[x]));
 const paths={
+  links:'M10 13a5 5 0 0 0 7 0l4-4a5 5 0 0 0-7-7l-2 2M14 11a5 5 0 0 0-7 0l-4 4a5 5 0 0 0 7 7l2-2',
   download:'M4 15v5h16v-5M12 3v12m-5-5 5 5 5-5',back:'M14 5l-7 7 7 7',close:'M6 6l12 12M6 18L18 6',plus:'M5 12h14M12 5v14',minus:'M5 12h14',
   deck:'M3 16l9 5 9-5M3 12l9 5 9-5M3 8l9-5 9 5-9 5z',arrow:'M4 12h16m-7-7 7 7-7 7',
   next:'M4 17v-3a6 6 0 0 1 6-6h10m-5-5 5 5-5 5',draw:'M6 3h12v18H6zM12 7v9m-4-4 4 4 4-4',
@@ -266,7 +267,7 @@ function card(id,cls=''){
   if(c.effect)badges.push('Effect');
   if(c.copy)badges.push('Copy');
   if(c.flip&&!info(id).faces?.[1])badges.push('Flipped');
-  return btn('card:'+id,picture(id)+(badges.length?`<em>${badges.join(' · ')}</em>`:''),'card '+cls+(c.tapped?' tapped':'')+(c.flip&&!info(id).faces?.[1]?' flipped':''),`aria-label="${esc(name+(c.tapped?', tapped':''))}" data-id="${id}"`);
+  return btn('card:'+id,picture(id)+(badges.length?`<em>${badges.join(' · ')}</em>`:''),'card '+cls+(globalThis.ComboGuide?.matches(id)?' comboGlow':'')+(c.tapped?' tapped':'')+(c.flip&&!info(id).faces?.[1]?' flipped':''),`aria-label="${esc(name+(c.tapped?', tapped':''))}" data-id="${id}"`);
 }
 // Keep reading separate from the game's undo stack and any open zone picker.
 let magnifying=false;
@@ -342,7 +343,7 @@ function render(){
     <b class="turn">Turn ${g.turn}</b>
     <div class="life">${ib('life:-1','minus','Lose life','flat')}${btn('lifeSet',g.life,'flat lifeToggle','title="All life totals" aria-haspopup="dialog"')}${ib('life:1','plus','Gain life','flat')}</div>
     </div>
-    <div class="line right">${ib('undo','undo','Undo','flat',undo.length?'':'disabled')}${ib('redo','redo','Redo','flat',redo.length?'':'disabled')}${ib('tidy','tidy','Tidy battlefield','flat')}${ib('zoom','search','Battlefield zoom','flat magnifier','aria-pressed="'+magnifying+'"')}</div>
+    <div class="line right">${ib('undo','undo','Undo','flat',undo.length?'':'disabled')}${ib('redo','redo','Redo','flat',redo.length?'':'disabled')}${ib('tidy','tidy','Tidy battlefield','flat')}${globalThis.ComboGuide?.button()||''}${ib('zoom','search','Battlefield zoom','flat magnifier','aria-pressed="'+magnifying+'"')}</div>
   </header>
     <div id="pan" tabindex="0" role="region" aria-label="Battlefield, swipe to explore">
       <div id="surface">${g.board.map(id=>card(id,'permanent')).join('')}</div>
@@ -572,6 +573,7 @@ function exactLife(seat){
 function more(){
   modal('Table tools',`<div class="grid">${[['library','Library'],['lifeSet','Life totals'],['offline','Offline'],['shuffle','Shuffle'],['untap','Untap all'],['tidy','Tidy board'],['dice','Dice & coin'],['guide','Controls'],['refresh','Load images'],['restart','Restart']].map(([k,l])=>btn(k,l)).join('')}</div>
     <label class="check"><input id="drawToggle" type="checkbox" ${autoDraw?'checked':''}> Draw a card on next turn</label>
+    ${globalThis.ComboGuide&&!globalThis.Friends?.playing?btn('comboMenu',icon('links')+'Combo hints & downloads','full'):''}
     ${btn('zoom','Battlefield zoom','full')}
     <small>Images and card information via Scryfall. Unofficial fan tool, unaffiliated with Wizards of the Coast.</small>`);
   $('#drawToggle').onchange=e=>save('draw',autoDraw=e.target.checked);
@@ -601,7 +603,7 @@ function addCount(id,k,delta){
   counterPanel(id);
 }
 function doAction(button){
-  if(globalThis.Friends?.handle(button))return;
+  if(globalThis.Friends?.handle(button)||globalThis.ComboGuide?.handle(button.dataset.a))return;
   const [a,v,t]=button.dataset.a.split(':'), id=Number(v);
   const qty=()=>Math.max(1,Math.floor(Number($('#qty').value)||1));
   switch(a){
@@ -614,7 +616,7 @@ function doAction(button){
     case 'go':start(lookup(v));break;
     case 'delete':ask('Delete deck?','Remove '+lookup(v).name+' and its saved game from this browser?','removeDeck:'+v,'Delete');break;
     case 'removeDeck':
-      if(save('decks',decks.filter(d=>d.id!==v))){decks=decks.filter(d=>d.id!==v);localStorage.removeItem('sp2.game.'+v);home();shelf()}break;
+      if(save('decks',decks.filter(d=>d.id!==v))){decks=decks.filter(d=>d.id!==v);localStorage.removeItem('sp2.game.'+v);globalThis.ComboGuide?.forget(v);home();shelf()}break;
     case 'import':importer();break;
     case 'save':importDeck();break;
     case 'guide':modal('How to play',`<h3>Virtual Playtest</h3><p>Paste a Moxfield export or open a text file. Choose your commander and keep a hand. You handle costs and card effects.</p>
@@ -653,7 +655,7 @@ function doAction(button){
     case 'draw':drawMany(1);break;
     case 'tidy':change(()=>g.board.forEach(i=>delete g.cards[i].xy),true);$('#pan').scrollTo(0,0);toast('Battlefield tidied');break;
     case 'untap':change(()=>g.board.forEach(i=>g.cards[i].tapped=false),true);break;
-    case 'card':if(g.board.includes(id)){change(()=>g.cards[id].tapped=!g.cards[id].tapped);break}inspect(id);break;
+    case 'card':if(globalThis.ComboGuide?.matches(id)){ComboGuide.show(id);break}if(g.board.includes(id)){change(()=>g.cards[id].tapped=!g.cards[id].tapped);break}inspect(id);break;
     case 'tap':change(()=>g.cards[id].tapped=!g.cards[id].tapped);break;
     case 'flip':change(()=>g.cards[id].flip=!g.cards[id].flip);break;
     case 'inspect':afterSearch=!!$('#after')?.checked;inspect(id);break;
@@ -733,7 +735,7 @@ function setZoomMode(enabled){
 // Capture before selection handlers so viewing a card cannot choose it for a mulligan.
 document.addEventListener('click',e=>{
   if((zoomMode||pinch||performance.now()<blockClick)&&e.target.closest('#pan')){e.stopPropagation();return}
-  if(!magnifying||reader.open)return;
+  if(!magnifying||reader.open||e.target.closest('.comboGlow'))return;
   const source=e.target.closest('button.card,button.result,button.tile');
   if(!source)return;
   const zone=source.dataset.a?.split(':')[1];

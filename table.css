@@ -327,3 +327,26 @@ dialog.zoomMenu{position:fixed;inset:calc(max(4px,env(safe-area-inset-top)) + 58
   .mpLane{display:grid;grid-template-columns:96px minmax(0,1fr);align-items:center}
   .mpStrip{padding:4px}
 }
+
+/* Solo combo guide */
+.comboToggle{color:#ffbb78}
+.comboToggle[aria-pressed=true],.comboSwitch[aria-pressed=true]{color:#22160d;background:#ffac59;border-color:#ffc485}
+.card.comboGlow .picture{box-shadow:0 0 0 2px #ff9a31,0 0 12px 3px #ff7300b3}
+.card.comboGlow .picture:after{content:"";position:absolute;inset:0;border:2px solid #ff9d38;box-shadow:inset 0 0 11px #ff8400ba;border-radius:inherit;pointer-events:none;z-index:3}
+.comboPanel{width:min(540px,96vw)}
+.comboPanel section{overflow-wrap:anywhere}
+.comboPanel details{margin-top:10px;background:#13131f;border:1px solid #393849;border-radius:14px;padding:13px}
+.comboPanel summary{font-weight:700;cursor:pointer;color:#ffbd80}
+.comboPanel summary small{margin-top:5px;font-weight:500;color:#e4e0fb}
+.comboPanel ul{padding:0;list-style:none}
+.comboPanel li{padding:8px 0;border-top:1px solid var(--line)}
+.comboPanel li span{font-size:12px;color:#bcb1ff}
+.comboPanel p{white-space:pre-line;color:#dbd9ea;font-size:14px}
+.comboPanel h3{font-size:14px;color:#ffbd80}
+.comboPanel a{display:inline;padding:0;border:0;background:none;color:#c6b4ff;text-decoration:underline}
+.comboPanel .comboError{color:#ffca93}
+.comboSwitch{justify-content:space-between}
+@media(max-width:430px){
+ .bar .line.right:has(.comboToggle) .flat{min-width:clamp(28px,8.65vw,37px);padding-inline:1px}
+ .bar:has(.comboToggle) .life button{min-width:8vw}
+}
