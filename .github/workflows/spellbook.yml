@@ -1,0 +1,32 @@
+name: Update public Spellbook index
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '37 5 * * 1'
+  push:
+    paths: ['.github/workflows/spellbook.yml','tools/index-spellbook.cjs']
+permissions:
+  contents: write
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download public Commander Spellbook export
+        run: curl --fail --retry 3 --max-time 180 https://json.commanderspellbook.com/variants.json.gz -o "$RUNNER_TEMP/export.gz"
+      - name: Generate compact data
+        run: node --max-old-space-size=5000 tools/index-spellbook.cjs "$RUNNER_TEMP/export.gz"
+      - name: Publish only the data branch
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git read-tree --empty
+          git add -f spellbook-v1.gz
+          parent=()
+          if git ls-remote --exit-code origin refs/heads/spellbook-data; then
+            git fetch origin refs/heads/spellbook-data
+            parent=(-p FETCH_HEAD)
+          fi
+          ref=$(git commit-tree "$(git write-tree)" "${parent[@]}" -m 'Refresh public Commander Spellbook combo data')
+          git push origin "$ref:refs/heads/spellbook-data"
