@@ -62,3 +62,11 @@ In the installed app, choose Offline → Import & save offline and select a Stac
 ### Preloaded decks
 
 Omnath, Mmmmm, Mud gang and Reanimate 101 are included as public deck lists. Omnath contains 102 cards as supplied. In Offline, select Download all 4 decks to save the cards over Wi-Fi. Existing matching lists keep their games. Removing a preloaded deck hides it until you choose Download all 4 decks again. Run node tests/preloaded.cjs to check first launch and repeated downloads.
+
+### Multiplayer Table
+
+For 2–6 friends, open Multiplayer Table, enter a display name and choose a local deck. One player creates a room and shares the six-digit code, link or QR code. Admit friends before shuffling seat order and starting. Keep the host’s screen awake and the app in front. Use Table → Return home & save and resume on the same device and browser. Resume the host first. Starting another room replaces the multiplayer save only.
+
+Tap a player to see public cards and request actions. Hand and library contents stay on their device. Approved random hand reveals go directly to the requester. Exile is public. For borrowed cards the owner retains the original in exile and the caster accepts a stand-in. Handle returns, combat, costs, triggers and other rules together. Hold a permanent and select Track effect for a shared reminder. Use Table for phases, the manual stack and life totals. Undo is limited to solo play.
+
+Rooms use PeerJS signalling and WebRTC, with no dedicated relay or host migration. Use a trusted group and an internet connection that allows peer connections. Multiplayer libraries load only when connecting. Solo modes still work with the offline shell and downloaded decks. Run node tests/rooms.cjs for a simulated four-player session.

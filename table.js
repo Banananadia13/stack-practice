@@ -30,8 +30,9 @@ const modal=(name,content,cl='')=>{
   sheet.querySelector('section').scrollTop=0;
 };
 function closePanel(){resetGesture();sheet.close();document.body.append($('#toast'));sheet.innerHTML=''}
-sheet.onclick=e=>{if(e.target===sheet){const b=sheet.getBoundingClientRect();if(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom)closePanel()}};
-sheet.addEventListener('cancel',e=>{e.preventDefault();closePanel()});
+function dismissSheet(){if(globalThis.Friends?.waiting)Friends.cancel();else closePanel()}
+sheet.onclick=e=>{if(e.target===sheet){const b=sheet.getBoundingClientRect();if(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom)dismissSheet()}};
+sheet.addEventListener('cancel',e=>{e.preventDefault();dismissSheet()});
 function ask(title,msg,a,label){modal(title,`<p>${esc(msg)}</p><div class="grid">${btn("close","Cancel")}${btn(a,label,"primary")}</div>`)}
 let decks=read('decks',[]), deck,g, undo=[],redo=[], handMode=1, size=read('size',1), autoDraw=read('draw',true);
 const data=read('refs',{}), K=c=>[c.name,c.set,c.number].join('|');
@@ -130,6 +131,7 @@ function home(){
     <p>Play real cards against simulated opponents.</p>
     <a class="primary" href="physical.html">Open table ${icon('arrow')}</a></section></article>
     </div>
+    <button class="mpHome" data-a="mp:setup">${icon('hand')}<span>Multiplayer Table<small>2–6 friends · Play online</small></span>${icon('arrow')}</button>
     <div class="recent">${last&&resume?`<span>${esc(last.name)} · Turn ${resume.turn}</span>${btn('import',icon('plus')+'Import deck','flat')}`:decks.length?`<span>${decks.length} saved deck${decks.length===1?'':'s'}</span>${btn('import',icon('plus')+'Import deck','flat')}`:`<span>No deck handy?</span>${btn('go:demo',icon('play')+'Try a sample deck','flat')}`}</div>
     </div>`;
 }
@@ -221,7 +223,7 @@ async function resolveDeck(d) {
           const faces=match.image_uris?[match]:match.card_faces||[];
           data[K(c)]={faces:faces.map(f=>f.image_uris?.normal).filter(Boolean),type:match.type_line||'',text:match.oracle_text||match.card_faces?.map(f=>f.oracle_text).join('\n')||''};
         }
-        if(deck===d){refreshImages();arrange()}
+        if(deck===d){refreshImages();arrange();if(globalThis.Friends?.playing)Friends.publish()}
         await new Promise(r=>setTimeout(r,180));
       }
       queue=retry;
@@ -234,7 +236,10 @@ async function resolveDeck(d) {
 }
 const labels={board:'Battlefield',library:'Library',hand:'Hand',grave:'Graveyard',exile:'Exile',command:'Command'};
 const entry=id=>g.cards[id].token||deck.list[g.cards[id].ref];
-const info=id=>deck.art===false?{}:data[K(entry(id))]||{};
+const info=id=>{
+  const r=g.cards[id].remote;
+  return r?{type:r.type,text:r.text,faces:[r.art]}:deck.art===false?{}:data[K(entry(id))]||{};
+};
 const face=id=>info(id).faces?.[+!!g.cards[id].flip]||info(id).faces?.[0];
 function refreshImages(){
   if(reader.open)updateReading(+$('#reader [data-picture]').dataset.picture);
@@ -257,6 +262,8 @@ function card(id,cls=''){
   const c=g.cards[id],name=entry(id).name;
   const badges=Object.entries(c.counters||{}).filter(([,v])=>v).map(([k,v])=>esc(k)+' ×'+v);
   if(c.parent)badges.push('↳ '+esc(entry(c.parent).name));
+  if(c.goad)badges.push('Goaded');
+  if(c.effect)badges.push('Effect');
   if(c.copy)badges.push('Copy');
   if(c.flip&&!info(id).faces?.[1])badges.push('Flipped');
   return btn('card:'+id,picture(id)+(badges.length?`<em>${badges.join(' · ')}</em>`:''),'card '+cls+(c.tapped?' tapped':'')+(c.flip&&!info(id).faces?.[1]?' flipped':''),`aria-label="${esc(name+(c.tapped?', tapped':''))}" data-id="${id}"`);
@@ -298,7 +305,7 @@ reader.onclick=e=>{
   if(e.target===reader||e.target.closest('.exitRead,.readImage'))reader.close();
 };
 reader.onclose=()=>{if(!reader.open)reader.replaceChildren()};
-function persist(){save('game.'+deck.id,g)}
+function persist(){if(globalThis.Friends?.playing)return Friends.publish();save('game.'+deck.id,g)}
 function start(d,fresh=false){
   closePanel();magnifying=false;zoomMode=false;deck=d;g=(!fresh&&read('game.'+d.id,null))||Table.game(d);undo=[];redo=[];handMode=1;
   g.opponents??=[40,40,40];
@@ -351,6 +358,7 @@ function render(){
     <div class="tiles">${tile('library','deck')}${tile('grave','grave')}${tile('exile','exile')}${tile('command','command')}</div>
   </footer></div>`;
   $('#pan').manualView=prev?.manualView;
+  if(globalThis.Friends?.playing)Friends.paint();
   $('.handcards').scrollLeft=old;refreshImages();arrange(view);
 }
 let autoFit=read('autoFit',false);
@@ -411,7 +419,9 @@ function setZoom(value,animate=true,focus=null,fit=false){
 function arrange(view,focus=null){
   const pan=$('#pan');if(!pan)return;
   const surface=$('#surface'),bar=$('#mat .bar');
-  const top=bar.offsetTop+bar.offsetHeight+3;
+  let top=bar.offsetTop+bar.offsetHeight+3;
+  const strip=$('#mpBar');
+  if(strip){strip.style.top=top+'px';top+=strip.offsetHeight+3}
   pan.style.top=top+'px';
   const w=pan.clientWidth,h=pan.clientHeight;
   if(!w||!h)return;
@@ -470,6 +480,7 @@ function inspect(id,details=false){
   if(entry(id).commander&&z!=='command')acts+=move('command','Command zone');
   if(c.token||c.copy)acts+=btn('remove:'+id,'Remove','danger');
   acts+=move('top','Library top')+move('bottom','Library bottom')+move('position','Library position');
+  if(on&&globalThis.Friends?.playing)acts+=btn('mp:effect:'+id,c.effect?'Edit effect':'Track effect');
   if(on&&g.board.length>1)acts+=btn('attach:'+id,c.parent?'Detach':'Attach');
   if(part.text||face(id))acts+=btn('text:'+id,'Read card');
   const attached=c.parent?'Attached to '+esc(entry(c.parent).name):'';
@@ -590,6 +601,7 @@ function addCount(id,k,delta){
   counterPanel(id);
 }
 function doAction(button){
+  if(globalThis.Friends?.handle(button))return;
   const [a,v,t]=button.dataset.a.split(':'), id=Number(v);
   const qty=()=>Math.max(1,Math.floor(Number($('#qty').value)||1));
   switch(a){

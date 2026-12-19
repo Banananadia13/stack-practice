@@ -43,7 +43,7 @@ const Table = (() => {
     g[from].splice(g[from].indexOf(id),1);
     if(from==='board'){
       for(const other of g.board)if(g.cards[other].parent===id)delete g.cards[other].parent;
-      for(const k of ['xy','tapped','parent','counters','flip'])delete c[k];
+      for(const k of ['xy','tapped','parent','counters','flip','effect','goad','goadTurn'])delete c[k];
     }
     if(to==='board')c.tapped=tapped;
     if(to==='library')g.library.splice(at,0,id);

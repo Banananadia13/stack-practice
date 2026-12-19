@@ -281,3 +281,29 @@ dialog.zoomMenu{position:fixed;inset:calc(max(4px,env(safe-area-inset-top)) + 58
  .lifePanel section{padding-inline:8px}
 }
 @media(max-height:380px){.lifeRow{padding:2px 0}}
+
+.mpHome{width:100%;margin:14px 0 0;padding:12px 18px;text-align:left;gap:14px;color:#aff1db;background:linear-gradient(115deg,#163331,#1e2232);border:1px solid #345651;font-size:18px;border-radius:17px}
+.mpHome small{font-size:13px;font-weight:500;color:#b1cfc7}
+.mpHome .arrow{margin-left:auto}
+.mpRow,.mpInvite{display:flex;align-items:center;justify-content:space-between;padding:9px 0;gap:8px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.mpRow .line{min-width:0;flex-wrap:wrap;justify-content:end}
+.mpInvite b{display:block;font-size:32px;letter-spacing:.11em;font-variant-numeric:tabular-nums}
+#mpQR img{margin:10px auto;border:9px solid white;border-radius:10px}
+#mpBar{position:absolute;display:flex;left:4px;right:4px;gap:4px;overflow-x:auto;scrollbar-width:none;touch-action:pan-x;z-index:3}
+#mpBar button{flex:none;min-height:38px;white-space:nowrap;font-size:13px;padding:3px 10px;gap:6px}
+#mpBar small{font-size:11px}
+#mpBar .mpActive{color:#a5f7d8;background:#193732;border-color:#549c8c}
+#mpBar .mpMain{background:#393155;color:#e3dbff;position:sticky;left:0}
+#mpBar .mpFx{color:#ffd19c}
+.mpWide{width:min(820px,96vw)}
+.mpWide section{overflow:auto}
+.mpWide p,.mpWide h3{margin:12px 0 5px}
+.mpWide small{display:block;margin:4px 0;overflow-wrap:anywhere}
+.mpCards{display:grid;grid-template-columns:repeat(auto-fill,minmax(102px,1fr));gap:6px;margin:8px 0 16px}
+.mpCards button{padding:4px;display:flex;flex-direction:column;gap:3px;justify-content:start;font-size:12px;overflow-wrap:anywhere}
+.mpCards img{width:100%;border-radius:7%}
+.mpCards b{color:#ffd197}
+.mpDetail{display:flex;align-items:start;gap:14px;overflow-wrap:anywhere}
+.mpDetail img{max-width:42%;max-height:66dvh;object-fit:contain;border-radius:6%}
+.mpDetail>div{flex:1;min-width:0}
+@media(max-width:560px){.mpDetail{display:block}.mpDetail img{max-width:80%;max-height:38dvh;display:block;margin:0 auto 8px}}
