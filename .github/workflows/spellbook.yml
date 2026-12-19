@@ -12,7 +12,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Download public Commander Spellbook export
         run: curl --fail --retry 3 --max-time 180 https://json.commanderspellbook.com/variants.json.gz -o "$RUNNER_TEMP/export.gz"
       - name: Generate compact data
