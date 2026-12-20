@@ -1,0 +1,20 @@
+name: Check Virtual Practice
+on:
+  workflow_dispatch:
+  push:
+    paths: ['practice*.js','tests/browser/practice.cjs','.github/workflows/practice.yml']
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - run: |
+          for f in tests/*.cjs; do node "$f"; done
+          npm install --ignore-scripts --no-save playwright-core@1.55.0
+          python3 -m http.server 8765 --bind 127.0.0.1 >/dev/null 2>&1 &
+          node tests/browser/practice.cjs

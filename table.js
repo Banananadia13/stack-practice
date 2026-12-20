@@ -132,7 +132,8 @@ function home(){
     <p>Play real cards against simulated opponents.</p>
     <a class="primary" href="physical.html">Open table ${icon('arrow')}</a></section></article>
     </div>
-    <button class="mpHome" data-a="mp:setup">${icon('hand')}<span>Multiplayer Table<small>2–6 friends · Online or local Wi-Fi</small></span>${icon('arrow')}</button>
+    <button class="mpHome vpHome" data-a="vp:new">${icon('deck')}<span>Virtual Practice<small>Play your deck against simulated opponents</small></span>${icon('arrow')}</button>
+    <button class="mpHome"  data-a="mp:setup">${icon('hand')}<span>Multiplayer Table<small>2–6 friends · Online or local Wi-Fi</small></span>${icon('arrow')}</button>
     <div class="recent">${last&&resume?`<span>${esc(last.name)} · Turn ${resume.turn}</span>${btn('import',icon('plus')+'Import deck','flat')}`:decks.length?`<span>${decks.length} saved deck${decks.length===1?'':'s'}</span>${btn('import',icon('plus')+'Import deck','flat')}`:`<span>No deck handy?</span>${btn('go:demo',icon('play')+'Try a sample deck','flat')}`}</div>
     </div>`;
 }
@@ -201,9 +202,9 @@ function importDeck(){
 
 // Resolve a deck in batches, keeping just reference URLs and text on device.
 let loading=new Set();
-async function resolveDeck(d) {
-  if(d.art===false || loading.has(d.id) || navigator.onLine===false)return;
-  const missing=[...new Map(d.list.filter(c=>!data[K(c)]).map(c=>[K(c),c])).values()];
+async function resolveDeck(d,profile=false) {
+  if((d.art===false&&!profile) || loading.has(d.id) || navigator.onLine===false)return;
+  const missing=[...new Map(d.list.filter(c=>!data[K(c)]||profile&&data[K(c)].mv==null).map(c=>[K(c),c])).values()];
   if(!missing.length)return;
   loading.add(d.id);
   const norm=n=>n.normalize('NFD').toLowerCase().split(' // ')[0].replace(/[^a-z0-9]/g,'');
@@ -222,7 +223,7 @@ async function resolveDeck(d) {
             [v.name,v.flavor_name,...(v.card_faces||[]).flatMap(f=>[f.name,f.flavor_name])].some(n=>n&&norm(n)===norm(c.name)));
           if(!match){if(!pass&&c.set&&c.number)retry.push(c);continue}
           const faces=match.image_uris?[match]:match.card_faces||[];
-          data[K(c)]={faces:faces.map(f=>f.image_uris?.normal).filter(Boolean),type:match.type_line||'',text:match.oracle_text||match.card_faces?.map(f=>f.oracle_text).join('\n')||''};
+          data[K(c)]={mv:match.cmc,power:match.power??match.card_faces?.[0]?.power,toughness:match.toughness??match.card_faces?.[0]?.toughness,faces:faces.map(f=>f.image_uris?.normal).filter(Boolean),type:match.type_line||'',text:match.oracle_text||match.card_faces?.map(f=>f.oracle_text).join('\n')||''};
         }
         if(deck===d){refreshImages();arrange();if(globalThis.Friends?.playing)Friends.publish()}
         await new Promise(r=>setTimeout(r,180));
@@ -306,7 +307,7 @@ reader.onclick=e=>{
   if(e.target===reader||e.target.closest('.exitRead,.readImage'))reader.close();
 };
 reader.onclose=()=>{if(!reader.open)reader.replaceChildren()};
-function persist(){if(globalThis.Friends?.playing)return Friends.publish();save('game.'+deck.id,g)}
+function persist(){if(g?.practice)return save('virtualPractice',{id:deck.id,game:g});if(globalThis.Friends?.playing)return Friends.publish();save('game.'+deck.id,g)}
 function start(d,fresh=false){
   closePanel();magnifying=false;zoomMode=false;deck=d;g=(!fresh&&read('game.'+d.id,null))||Table.game(d);undo=[];redo=[];handMode=1;
   g.opponents??=[40,40,40];
@@ -319,10 +320,11 @@ function change(fn,keepOpening=false){
   const before=JSON.stringify(g);
   if(!keepOpening)g.opening=false;
   fn();
+  const encounter=g.practice&&!keepOpening&&Practice.watch(JSON.parse(before));
   if(before!==JSON.stringify(g)){
     record(before);
   }
-  closePanel();persist();render();
+  closePanel();persist();render();if(encounter)Practice.event();
 }
 function travel(src,dst){
   if(!src.length)return;
@@ -360,6 +362,7 @@ function render(){
   </footer></div>`;
   $('#pan').manualView=prev?.manualView;
   if(globalThis.Friends?.playing)Friends.paint();
+  if(g.practice)Practice.paint();
   $('.handcards').scrollLeft=old;refreshImages();arrange(view);
 }
 let autoFit=read('autoFit',false);
@@ -421,7 +424,7 @@ function arrange(view,focus=null){
   const pan=$('#pan');if(!pan)return;
   const surface=$('#surface'),bar=$('#mat .bar');
   let top=bar.offsetTop+bar.offsetHeight+3;
-  const strip=$('#mpBar');
+  const strip=$('#mpBar')||$('#vpBar');
   if(strip){strip.style.top=top+'px';top+=strip.offsetHeight+3}
   pan.style.top=top+'px';
   const w=pan.clientWidth,h=pan.clientHeight;
@@ -530,7 +533,8 @@ function counterPanel(id){
 const seats=['You','Opponent 1','Opponent 2','Opponent 3'];
 function totalAt(seat){return seat===0?g.life:g.opponents[seat-1]}
 function lifePanel(){
-  const rows=seats.map((name,i)=>{
+  const rows=seats.slice(0,g.opponents.length+1).map((name,i)=>{
+    if(g.practice&&i)name=esc(g.practice.seats[i-1].name);
     const adjust=n=>btn('lifeStep:'+i+':'+n,n<0?'−'+Math.abs(n):'+'+n,'',
       `aria-label="${name}, ${n<0?'lose':'gain'} ${Math.abs(n)} life"`);
     return `<div class="lifeRow"><strong>${name}</strong>${adjust(-5)}${adjust(-1)}
@@ -553,6 +557,7 @@ function setTotal(seat,value){
     total.textContent=value;
     total.setAttribute('aria-label','Set life for '+seats[seat]+', currently '+value);
   }
+  if(g.practice){$('#vpBar').remove();Practice.paint();arrange()}
   $('[data-a="lifeSet"]').textContent=g.life;
   $('[data-a="undo"]').disabled=false;
   $('[data-a="redo"]').disabled=true;
@@ -603,7 +608,7 @@ function addCount(id,k,delta){
   counterPanel(id);
 }
 function doAction(button){
-  if(globalThis.Friends?.handle(button)||globalThis.ComboGuide?.handle(button.dataset.a))return;
+  if(globalThis.Practice?.handle(button)||globalThis.Friends?.handle(button)||globalThis.ComboGuide?.handle(button.dataset.a))return;
   const [a,v,t]=button.dataset.a.split(':'), id=Number(v);
   const qty=()=>Math.max(1,Math.floor(Number($('#qty').value)||1));
   switch(a){

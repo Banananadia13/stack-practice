@@ -84,3 +84,9 @@ On each phone, open the app online first, save your deck offline and verify offl
 Local mode uses WebRTC host candidates without signalling servers. It does not use Bluetooth. Some hotspots, guest Wi-Fi and browser privacy settings can prevent pairing. A dropped guest can use Table → Reconnect with the host's Table → Re-pair player. Resume a saved local room on the original devices, host first. Local saves are separate from online and solo games. The host forwards encrypted guest hand reveals. Card images need to be cached on each device or cards display by name.
 
 QR generation via kazuhikoarase/qrcode-generator (MIT, qr-LICENSE.txt) and scanning via cozmo/jsQR (Apache 2.0, jsQR-LICENSE.txt). Both are bundled for offline pairing.
+
+### Virtual Practice
+
+This separate offline solo table uses the Virtual Playtest board and a snapshot of the named Physical Practice encounters. Choose one to three opponents, each generic or using a saved deck. Review → Update card data while online improves classification for imported decks and older offline saves. Correct roles manually in Review. Use Offline for card artwork. The pod preset and the single resumable practice session have their own storage keys.
+
+Realistic deck seats draw seven plus their commander in reserve and one card per round. Training and generic seats can use their entire encounter pool. End turn runs a simplified opponent round. Practice opens the action checks and scheduler. Respond leaves an encounter pending while you play cards. Resolve records a spent spell or a persistent permanent. Apply effects, targets, damage exceptions and blocks manually. Not applicable returns the encounter to its pool. Mana, timing and card classification are approximations. The simulator does not execute arbitrary card text.

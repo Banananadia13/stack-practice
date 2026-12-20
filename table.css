@@ -358,3 +358,30 @@ dialog.zoomMenu{position:fixed;inset:calc(max(4px,env(safe-area-inset-top)) + 58
 #lanText{height:80px}
 #lanCam{background:#101019}
 #lanHint{margin-top:10px}
+
+.vpHome{color:#ffcf9b;background:linear-gradient(115deg,#392938,#242134);border-color:#63485c}
+.vpHome small{color:#e9c9c2}
+.vpPanel{width:min(510px,96vw)}
+.vpPanel section{overflow-wrap:anywhere}
+.vpPanel .grid{margin:9px 0;gap:7px}
+.vpPanel label{display:block;margin:8px 0;font-size:13px;color:#c9c5dd}
+.vpPanel input,.vpPanel select{min-width:0;width:100%;font-size:16px;color:var(--ink)}
+.vpSeat,.vpPanel article{background:#151520;border:1px solid var(--line);padding:11px;margin:10px 0;border-radius:14px;display:flow-root}
+.vpSeat[hidden]{display:none}
+.vpSeat .grid{margin-bottom:0}
+.vpSeat .line b{color:#ffc48a}
+.vpSeat select{font-size:14px;padding:6px}
+.vpPanel .line{flex-wrap:wrap}
+.vpPanel .vpSeat .line{flex-wrap:nowrap}
+.vpPanel article img{width:35%;float:right;margin:0 0 8px 12px;border-radius:8px}
+.vpPanel summary{padding:12px 0;cursor:pointer}
+.vpPanel small{margin-block:4px}
+#vpBar{position:absolute;left:4px;right:4px;display:flex;gap:4px;overflow-x:auto;z-index:3;scrollbar-width:none;touch-action:pan-x}
+#vpBar button{flex:none;gap:6px;padding:4px 10px;min-height:38px;font-size:13px}
+#vpBar span{max-width:96px;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
+#vpBar b{color:#ccbbff;font-size:16px}
+#vpBar small{font-size:11px}
+#vpBar button:first-child{position:sticky;left:0;z-index:1}
+.vpMain{background:#43334c;color:#ffdaa8}
+.vpAlert{background:#ffbf83;color:#211727}
+.vpOut{text-decoration:line-through}

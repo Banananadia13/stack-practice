@@ -1,0 +1,221 @@
+'use strict';
+window.Practice=(()=>{
+  const E=PracticeEngine;
+  const act=(k,label,cls='')=>btn('vp:'+k,label,cls);
+  const opt=(v,l,chosen)=>`<option value="${esc(v)}" ${v==chosen?'selected':''}>${esc(l)}</option>`;
+  const select=(id,choices,chosen)=>`<select id="vp${id}">${choices.map(([v,l])=>opt(v,l,chosen)).join('')}</select>`;
+  const val=id=>$('#vp'+id).value;
+  const decksHere=()=>[...decks,sample];
+  const page=(title,html)=>modal(title,html,'vpPanel');
+  const tag=i=>'P'+(i+2);
+  const game=()=>g?.practice;
+  const saved=()=>read('virtualPractice',null);
+  let cfg,editing;
+  function defaults(){
+    return {mine:decksHere()[0].id,life:40,count:3,style:'draw',seats:Array.from({length:3},()=>({id:'',bracket:3,pressure:2}))};
+  }
+  function setup(load=false){
+    if(load)cfg=read('practicePod',null)||defaults();
+    const previous=saved(),list=decksHere().map(d=>[d.id,d.name]);
+    const row=(s,i)=>`<div class="vpSeat" id="vpSeat${i}" ${i>=cfg.count?'hidden':''}>
+      <div class="line"><b>${tag(i)}</b>${select('Deck'+i,[['','Generic opponent'],...list],s.id)}${act('review:'+i,'Review')}</div>
+      <div class="grid">${select('B'+i,[[2,'B2 · Core'],[3,'B3 · Upgraded'],[4,'B4 · Optimised'],[5,'B5 · cEDH']],s.bracket)}
+      ${select('P'+i,[[1,'Low aggression'],[2,'Moderate'],[3,'High aggression']],s.pressure)}</div></div>`;
+    page('Virtual Practice',`
+      ${previous&&lookup(previous.id)?act('resume','Resume '+esc(lookup(previous.id).name)+' · Turn '+previous.game.turn,'primary full'):''}
+      <label>Your deck${select('Mine',list,cfg.mine)}</label>
+      <div class="grid"><label>Players${select('Count',[[1,'2 players'],[2,'3 players'],[3,'4 players']],cfg.count)}</label>
+      <label>Starting life<input type="number" id="vpLife" min="1" max="999" value="${cfg.life}"></label></div>
+      <label>Deck opponents${select('Style',[['draw','Realistic · draw seven, then one per turn'],['train','Training · all deck cards available']],cfg.style)}</label>
+      ${cfg.seats.map(row).join('')}
+      <small>Generic seats use the Physical Practice pool. Deck seats use their own list. Review cards before playing. Mana and timing are estimates. You resolve card effects.</small>
+      ${act('start','Start practice','primary full')}${act('preset','Save pod preset','full')}`);
+    $('#vpCount').onchange=()=>cfg.seats.forEach((_,i)=>$('#vpSeat'+i).hidden=i>=+val('Count'));
+  }
+  function collect(){
+    cfg.mine=val('Mine');cfg.life=Math.min(999,Math.max(1,Math.trunc(+val('Life'))||40));cfg.count=+val('Count');cfg.style=val('Style');
+    cfg.seats=cfg.seats.map((_,i)=>({id:val('Deck'+i),bracket:+val('B'+i),pressure:+val('P'+i)}));
+  }
+  function profile(d,all=false){
+    if(!d)return E.generic;
+    const edits=read('profile.'+d.id,{});
+    return d.list.map(c=>E.classify(c,data[K(c)],edits[K(c)])).filter(c=>all||c.trigger!=='skip');
+  }
+  function review(i){
+    const d=lookup(cfg.seats[i].id),items=profile(d,true);
+    const missing=d?.list.filter(c=>!data[K(c)]?.type).length;
+    page(tag(i)+' · '+(d?.name||'Generic'),`
+      ${act('setup','Back to setup','full')}
+      <p>${items.filter(x=>x.trigger!=='skip').length} recognised encounters · ${items.length} cards</p>
+      ${d?`<small>Tap a card to change its role or cost. Edits apply to future games with this deck. ${missing?missing+' cards lack rules data. Download card data online for better matches.':''}</small>
+      ${act('load:'+i,'Update card data','full')}`:''}
+      <div class="rows">${items.map((c,j)=>({c,j})).sort((a,b)=>Number(a.c.trigger==='skip')-Number(b.c.trigger==='skip')).map(({c,j})=>
+        act('edit:'+i+':'+j,'<span>'+esc(c.name)+'<small>'+esc(c.kind)+' · '+c.mana+' mana</small></span>','deckrow')).join('')}</div>`);
+  }
+  function edit(i,j){
+    const d=lookup(cfg.seats[i].id),c=profile(d,true)[j];
+    editing={d,i,c};
+    page(c.name,`<p class="rules">${esc(c.text||'No rules text saved.')}</p>
+      ${d?`<label>Encounter or trigger${select('Role',Object.entries(E.categories),c.trigger)}</label>
+      <label>Estimated mana<input type="number" id="vpMana" value="${c.mana}"></label>
+      <div class="grid"><label>Power<input id="vpPower" value="${esc(c.power??'')}"></label><label>Toughness<input id="vpTough" value="${esc(c.toughness??'')}"></label></div>
+      ${act('saveEdit','Save role','primary full')}${act('clearEdit','Restore automatic role','full')}`:''}
+      ${act('review:'+i,'Back','full')}`);
+  }
+  function create(){
+    const seats=cfg.seats.slice(0,cfg.count).map((s,i)=>{
+      const d=lookup(s.id);
+      const cards=profile(d,true).map(c=>c.trigger==='skip'?{name:c.name,commander:c.commander,trigger:'skip'}:c);
+      return E.seat({...s,name:d?.name||'Opponent '+(i+1),generic:!d},cards,cfg.style);
+    });
+    const fresh=Table.game(lookup(cfg.mine));fresh.life=cfg.life;fresh.opponents=seats.map(()=>cfg.life);
+    fresh.practice={cfg,seats,queue:[],log:[],plans:[],passing:false};
+    open({id:cfg.mine,game:fresh});
+  }
+  function open(session){
+    closePanel();deck=lookup(session.id);g=session.game;undo=[];redo=[];handMode=1;zoomMode=magnifying=false;
+    persist();render();resolveDeck(deck);if(game().queue.length)event();
+  }
+  function paint(){
+    const p=game();if(!p)return;
+    const strip=document.createElement('div');strip.id='vpBar';
+    strip.innerHTML=act('table',p.queue.length?'Respond · '+p.queue.length:p.passing?'Finish round':'Practice',p.queue.length?'vpAlert':'vpMain')+
+      p.seats.map((s,i)=>act('seat:'+i,`<span>${esc(s.name)}</span> <b>${g.opponents[i]}</b> <small>${s.field.length} in play</small>`,E.live(i)?'':'vpOut')).join('');
+    $('#mat').append(strip);
+    $('[data-a="next"]').innerHTML=icon('next')+(p.queue.length?'Respond':p.passing?'Next turn':'End turn');
+  }
+  function hub(){
+    const p=game();
+    page('Practice · Turn '+g.turn,`
+      ${p.queue.length?act('event','Pending · '+esc(current().name),'vpAlert full'):''}
+      ${p.seats.map((s,i)=>act('seat:'+i,tag(i)+' · '+esc(s.name)+' · '+g.opponents[i]+' life · '+s.field.length+' in play','full')).join('')}
+      <div class="grid">${btn('lifeSet','Life totals')}${act('plans','Plan encounter')}</div>
+      ${!p.passing&&!p.queue.length?`<p>Check for a response</p><div class="grid">${Object.entries(E.triggers).map(([k,l])=>act('trigger:'+k,l)).join('')}</div>`:''}
+      ${btn('next',p.queue.length?'Return to encounter':p.passing?'Start next turn':'End turn','primary full')}
+      <p>Recent actions</p>${p.log.map(l=>'<small>'+esc(l)+'</small>').join('')||'<small>No actions yet</small>'}`);
+  }
+  function seat(i){
+    const s=game().seats[i];
+    page(tag(i)+' · '+s.name,`<div class="line">${btn('lifeSet',g.opponents[i]+' life')}${act('damage:'+i,s.damage+'/21 commander')}${act('table','Table')}</div>
+      <p>Bracket ${s.bracket} · ${s.mana} estimated mana · ${E.live(i)?'Active':'Out'}</p>
+      ${s.field.map(c=>`<article><strong>${esc(c.name)} ${c.creature?esc((c.power??'?')+'/'+(c.toughness??'?')):''}</strong>
+      <small>${c.creature?[c.tapped?'Tapped':'Untapped',c.goaded?'Goaded':c.blockerOnly?'Blocker':'Attacker'].join(' · '):'Ongoing effect'}</small>
+      <p class="rules">${esc(c.text)}</p><div class="line">${c.creature?act('goad:'+i+':'+c.cid,c.goaded?'Ungoad':'Goad')+act('stats:'+i+':'+c.cid,'Edit P/T'):''}
+      ${act('remove:'+i+':'+c.cid,'Remove','danger')}</div></article>`).join('')||'<p>Nothing in play yet.</p>'}
+      <details><summary>Used cards · ${s.spent.length}</summary>${s.spent.map(n=>'<p>'+esc(s.cards[n].name)+'</p>').join('')}</details>`);
+  }
+  function plans(){
+    const p=game(),choices=[];
+    p.seats.forEach((s,i)=>s.cards.forEach(c=>{
+      if(c.trigger!=='skip'&&!s.spent.includes(c.cid)&&!s.field.some(x=>x.cid===c.cid))choices.push([i+'-'+c.cid,tag(i)+' · '+c.name]);
+    }));
+    page('Plan encounter',`<p>Schedule an opponent action during a future end turn. Costs and draw restrictions still apply. Use Training for reliable access.</p>
+      <label>Turn<input type="number" id="vpTurn" value="${g.turn+Number(p.passing)}"></label>
+      ${select('Plan',choices,'')}${act('add','Schedule','primary full')}
+      ${p.plans.map((x,j)=>x.turn>=g.turn?act('drop:'+j,'T'+x.turn+' · '+tag(x.i)+' · '+esc(p.seats[x.i].cards[x.id].name)+' ×','full'):'').join('')}${act('table','Back','full')}`);
+  }
+  function current(){
+    const e=game().queue[0];return game().seats[e.i].cards[e.id];
+  }
+  function event(){
+    const p=game(),e=p.queue[0],c=current(),s=p.seats[e.i],art=data[c.ref]?.faces?.[0];
+    const attacker=s.field.find(x=>x.cid===e.id);
+    page(e.attack?'Incoming attack':c.kind,`<small>${tag(e.i)} · ${esc(s.name)} · Turn ${g.turn}</small>
+      <article>${/^https:\/\/cards\.scryfall\.io\//.test(art)?'<img src="'+esc(art)+'" alt="">':''}
+      <h2>${esc(c.name)}</h2>
+      ${attacker?`<p>${esc(attacker.power??'?')}/${esc(attacker.toughness??'?')} attacking ${e.defender?esc(p.seats[e.defender-1].name):'you'}</p>`:''}
+      ${e.target?'<p>Target · '+esc(e.target)+'</p>':''}
+      <p class="rules">${esc(c.text)}</p></article>
+      <small>Resolve effects on your board manually. Respond returns to your cards and keeps this event pending.</small>
+      ${act('back','Respond on my board','primary full')}
+      <div class="grid">${e.attack?act('result:damage','Deal full damage')+act('result:destroy','Attacker dies')+act('result:handled','Handled manually'):act('result:resolve','Resolve')+act('result:counter','Countered')+act('result:skip','Not applicable')}
+      ${act('seat:'+e.i,'View opponent')}</div>`);
+  }
+  function after(){
+    if(game().queue.length)event();else if(game().passing)toast('Round complete · tap Next turn');
+  }
+  function handle(button){
+    const [a,k,v,w]=button.dataset.a.split(':'),i=+v,j=+w;
+    const p=game();
+    if(a!=='vp'){
+      if(!p)return false;
+      if(a==='next'){
+        if(p.queue.length)event();
+        else if(p.passing)change(E.finish);
+        else{change(E.round);after()}
+        return true;
+      }
+      if(a==='fresh'){cfg=p.cfg;create();return true}
+      if(a==='restart'){ask('Restart practice?','Reset your board and all opponents.','fresh','Restart');return true}
+      return false;
+    }
+    switch(k){
+      case 'new':setup(true);break;
+      case 'setup':setup();break;
+      case 'review':if($('#vpMine'))collect();review(i);break;
+      case 'load':{
+        const d=lookup(cfg.seats[i].id);if(navigator.onLine===false)return toast('Reconnect to update. Existing roles are available offline.');
+        button.disabled=true;button.textContent='Updating…';
+        resolveDeck(d,true).then(()=>{if(button.isConnected)review(i)});break;
+      }
+      case 'edit':edit(i,j);break;
+      case 'saveEdit':case 'clearEdit':{
+        const {d,c,i:seatIndex}=editing,edits=read('profile.'+d.id,{});
+        if(k==='clearEdit')delete edits[c.ref];
+        else edits[c.ref]={trigger:val('Role'),mana:Math.max(0,+val('Mana')),power:val('Power'),toughness:val('Tough')};
+        save('profile.'+d.id,edits);review(seatIndex);break;
+      }
+      case 'preset':collect();save('practicePod',cfg);toast('Pod saved');break;
+      case 'start':{
+        collect();
+        const empty=cfg.seats.slice(0,cfg.count).findIndex(s=>s.id&&!profile(lookup(s.id)).length);
+        if(empty>=0)return toast(tag(empty)+' has no encounters. Review its roles first.');
+        if(saved())ask('New practice game?','Replace the previous Virtual Practice game? Other saves stay separate.','vp:confirm','Start');
+        else create();break;
+      }
+      case 'confirm':create();break;
+      case 'resume':open(saved());break;
+      case 'table':hub();break;
+      case 'seat':seat(i);break;
+      case 'event':event();break;
+      case 'back':closePanel();break;
+      case 'result':change(()=>E.resolve(v));after();break;
+      case 'plans':plans();break;
+      case 'add':{
+        if(!val('Plan'))break;
+        const [who,id]=val('Plan').split('-').map(Number),turn=Math.max(g.turn+Number(p.passing),Math.floor(+val('Turn')));
+        change(()=>p.plans.push({i:who,id,turn}),true);plans();break;
+      }
+      case 'drop':change(()=>p.plans.splice(i,1),true);plans();break;
+      case 'trigger':{
+        let offered;change(()=>{offered=E.react(v,'',true)},true);
+        if(offered)event();else toast('No available response for this action.');break;
+      }
+      case 'damage':{
+        const n=Number(prompt('Commander damage to add (adjusts life too). Use a negative number to correct.','1'));
+        if(Number.isSafeInteger(n)&&n)change(()=>{const s=p.seats[i],delta=Math.max(-s.damage,n);s.damage+=delta;g.opponents[i]-=delta},true);
+        seat(i);break;
+      }
+      case 'goad':case 'stats':case 'remove':{
+        const c=p.seats[i].field.find(x=>x.cid===j);
+        if(k==='stats'){
+          const pt=prompt('Power/toughness',c.power+'/'+c.toughness);
+          if(pt&&/^-?\d+\/-?\d+$/.test(pt))change(()=>{[c.power,c.toughness]=pt.split('/').map(Number)},true);
+        }else change(()=>{if(k==='remove')E.remove(i,j);else c.goaded=!c.goaded},true);
+        seat(i);break;
+      }
+    }
+    return true;
+  }
+  function watch(before){
+    const p=game();if(!p||p.queue.length||p.passing)return false;
+    const id=g.board.find(n=>!before.board.includes(n)&&(before.hand.includes(n)||before.command.includes(n)));
+    if(!id)return false;
+    const type=(info(id).type||'').split(' // ')[0];
+    if(/Land/.test(type))return false;
+    const name=entry(id).name;
+    return E.react(/Creature/.test(type)||!type?'spell':/Enchantment|Instant|Sorcery/.test(type)?'eis':'noncreature',name)
+      ||E.react(/Creature/.test(type)?'creature':/Artifact|Enchantment/.test(type)?'engine':'permanent',name);
+  }
+  return {paint,handle,watch,event};
+})();
