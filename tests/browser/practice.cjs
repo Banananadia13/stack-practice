@@ -24,7 +24,7 @@ const {chromium}=require('playwright-core'),assert=require('node:assert/strict')
  await click('vp:back');await click('draw');await click('next');await click('vp:result:resolve');
  await page.evaluate(()=>closePanel());
  await click('vp:seat:0');assert((await page.locator('#sheet').innerText()).includes('Birds of Paradise'));
- await click('lifeSet');await click('lifeStep:1:-5');await click('close');
+ await page.click('#sheet [data-a=lifeSet]');await click('lifeStep:1:-5');await click('close');
  await page.reload();await click('vp:new');await click('vp:resume');
  assert.equal(await page.evaluate(()=>g.opponents[0]),35);
  assert.equal(await page.evaluate(()=>g.practice.seats[0].field.length),1);
