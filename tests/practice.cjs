@@ -16,7 +16,7 @@ for(const [name,raw] of ctx.list){
 }
 const s=E.seat({name:'Deck',bracket:3,pressure:1},['Negate','Birds of Paradise'].map(name=>E.classify({name})),'train');
 const g=ctx.g=Table.game({list:[]});g.turn=4;s.mana=4;
-const p=g.practice={seats:[s],plans:[],queue:[],log:[]};
+g.opponents=[40,40];const p=g.practice={seats:[s,E.seat({bracket:3,pressure:1},[],'train')],plans:[],queue:[],log:[]};
 assert(!E.react('spell','Creature',true));assert(E.react('noncreature','Artifact',true));E.resolve('resolve');
 assert(!E.react('noncreature','Artifact',true));
 p.plans.push({turn:4,id:1,i:0});E.round();assert.equal(p.queue[0].id,1);

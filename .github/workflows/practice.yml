@@ -2,7 +2,7 @@ name: Check Virtual Practice
 on:
   workflow_dispatch:
   push:
-    paths: ['practice*.js','tests/browser/practice.cjs','.github/workflows/practice.yml']
+    paths: ['practice*.js','tests/practice.cjs','tests/browser/practice.cjs','.github/workflows/practice.yml']
 permissions:
   contents: read
 jobs:
