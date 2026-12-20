@@ -5,10 +5,26 @@ async function open(browser,name){
  const p=await browser.newPage({viewport:{width:393,height:852},hasTouch:true,isMobile:true});
  p.setDefaultTimeout(15000);
  p.on('pageerror',e=>{console.error(name,e.message);errors.push(e.message)});
+ p.on('console',msg=>{if(msg.text().startsWith('RTC'))console.log(name,msg.text())});
+ await p.addInitScript(()=>{
+   window.RTCPeerConnection=class extends RTCPeerConnection{
+     constructor(opts){
+       super(opts);
+       for(const k of ['iceconnectionstatechange','connectionstatechange','datachannel'])this.addEventListener(k,()=>console.log('RTC',k,this.iceConnectionState,this.connectionState));
+       this.addEventListener('icecandidate',e=>console.log('RTC candidate',e.candidate?.type,e.candidate?.address?.endsWith('.local')));
+     }
+   };
+   for(const k of ['send','close']){
+     const original=RTCDataChannel.prototype[k];
+     RTCDataChannel.prototype[k]=function(...a){console.log('RTC',k,this.readyState,a[0]?.byteLength);return original.apply(this,a)};
+   }
+ });
  await p.goto('http://127.0.0.1:8765/');
  await p.evaluate(()=>navigator.serviceWorker.ready.then(()=>true));
  await p.context().setOffline(true);
  await p.reload();
+ await p.route('**/*',route=>route.abort());
+ await p.context().setOffline(false);
  await press(p,'setup');await press(p,'local');
  await p.fill('#mpName',name);
  await press(p,name==='Host'?'host':'guest');
