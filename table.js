@@ -132,7 +132,7 @@ function home(){
     <p>Play real cards against simulated opponents.</p>
     <a class="primary" href="physical.html">Open table ${icon('arrow')}</a></section></article>
     </div>
-    <button class="mpHome" data-a="mp:setup">${icon('hand')}<span>Multiplayer Table<small>2–6 friends · Play online</small></span>${icon('arrow')}</button>
+    <button class="mpHome" data-a="mp:setup">${icon('hand')}<span>Multiplayer Table<small>2–6 friends · Online or local Wi-Fi</small></span>${icon('arrow')}</button>
     <div class="recent">${last&&resume?`<span>${esc(last.name)} · Turn ${resume.turn}</span>${btn('import',icon('plus')+'Import deck','flat')}`:decks.length?`<span>${decks.length} saved deck${decks.length===1?'':'s'}</span>${btn('import',icon('plus')+'Import deck','flat')}`:`<span>No deck handy?</span>${btn('go:demo',icon('play')+'Try a sample deck','flat')}`}</div>
     </div>`;
 }

@@ -76,3 +76,11 @@ Rooms use PeerJS signalling and WebRTC, with no dedicated relay or host migratio
 In Virtual Playtest, tap the chain icon beside zoom and choose Download & enable. Tap the chain again to toggle hints. Open More → Combo hints & downloads to browse, refresh or remove this deck's saved results. Orange marks a card involved in a deck combo. Tap for steps, hold for actions. Current zones are shown without revealing library order. Hints do not evaluate game legality or automatically execute a combo.
 
 A weekly workflow processes the public [Commander Spellbook](https://commanderspellbook.com/) export on the spellbook-data branch. On demand a browser worker streams the compressed index, checks named cards, quantities and commander requirements locally and stores matching lines in IndexedDB. Variants with unnamed template requirements are excluded. This separate per-device download is independent of card art and game saves. Run node tests/combos.cjs for local checks.
+
+### Experimental Local Wi-Fi Table
+
+On each phone, open the app online first, save your deck offline and verify offline launch. Connect to the same Wi-Fi or hotspot with peer traffic allowed. Choose Multiplayer Table → Local Wi-Fi. One player hosts and taps Pair player. Each guest joins separately, scans the host QR in the app, and shows the reply QR to the host to scan. The host admits the guest. Copy and paste pairing text is also supported. Use fresh codes for each pair and keep the host in the foreground. Pair only with trusted friends.
+
+Local mode uses WebRTC host candidates without signalling servers. It does not use Bluetooth. Some hotspots, guest Wi-Fi and browser privacy settings can prevent pairing. A dropped guest can use Table → Reconnect with the host's Table → Re-pair player. Resume a saved local room on the original devices, host first. Local saves are separate from online and solo games. The host forwards encrypted guest hand reveals. Card images need to be cached on each device or cards display by name.
+
+QR generation via kazuhikoarase/qrcode-generator (MIT, qr-LICENSE.txt) and scanning via cozmo/jsQR (Apache 2.0, jsQR-LICENSE.txt). Both are bundled for offline pairing.

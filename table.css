@@ -350,3 +350,11 @@ dialog.zoomMenu{position:fixed;inset:calc(max(4px,env(safe-area-inset-top)) + 58
  .bar .line.right:has(.comboToggle) .flat{min-width:clamp(28px,8.65vw,37px);padding-inline:1px}
  .bar:has(.comboToggle) .life button{min-width:8vw}
 }
+
+.lanModes{margin-bottom:14px}
+.lanPanel section{text-align:center}
+.lanPanel summary{color:#cbbdff;padding:12px;cursor:pointer}
+#lanQR,#lanCam{display:block;width:min(100%,380px,49dvh);aspect-ratio:1;object-fit:cover;margin:0 auto;border-radius:10px;image-rendering:pixelated}
+#lanText{height:80px}
+#lanCam{background:#101019}
+#lanHint{margin-top:10px}

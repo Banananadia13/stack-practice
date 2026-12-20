@@ -1,6 +1,7 @@
 'use strict';
 // Private cards stay in this tab. The room carries only the public projection.
 const Friends=(()=>{
+  let lan=null;
   let session=null,room=null,peer=null,uplink=null,ready=false,playing=false,host=false;
   let links=new Map(),pending=new Map(),inbox=[],watch,view='',privateLook=null;
   const linkId=code=>'stackpractice14-'+code;
@@ -37,7 +38,7 @@ const Friends=(()=>{
     if(!session)return;
     if(playing)session.game=g;
     if(host)session.room=room;
-    save('friends',session);
+    save(session.local?'localFriends':'friends',session);
   }
   function send(c,m){if(c?.open)c.send(m)}
   function broadcast(){
@@ -63,6 +64,9 @@ const Friends=(()=>{
     const p=player(id);
     if(!p||!m||!room.started)return;
     const target=player(m.to);
+    if(lan&&m.type==='sealed'&&target?.online){
+      deliver(target.id,{type:'sealed',from:id,iv:m.iv,body:m.body});return;
+    }
     if(m.type==='board'&&room.started){
       if(!['board','grave','command','exile'].every(z=>Array.isArray(m.state?.[z])))return;
       if(m.state.board.concat(m.state.grave,m.state.command,m.state.exile).some(c=>!c||!Number.isSafeInteger(c.id)||typeof c.name!=='string'||typeof c.art!=='string'))return;
@@ -100,9 +104,17 @@ const Friends=(()=>{
   }
   function message(m){
     if(!m||!session)return;
+    if(lan&&m.type==='sealed'&&playing){
+      const origin=player(m.from),local=lan;
+      if(origin)local.unseal(origin.pub,m).then(({cards})=>{
+        if(lan!==local||!Array.isArray(cards))return;
+        privateLook={from:origin.id,cards};paint();toast('Private reveal · open Table');
+      }).catch(()=>toast('Request a new reveal.'));
+      return;
+    }
     if(m.type==='state'){
       if(!Array.isArray(m.room?.players)||!m.room.players.every(p=>/^[-a-f0-9]{36}$/.test(p.id)))return;
-      room=m.room;ready=true;
+      room=m.room;ready=true;if(lan)session.code=room.code;
       if(!me())return;
       const first=room.started&&!playing;
       display();
@@ -145,7 +157,7 @@ const Friends=(()=>{
     if(!existing&&(room.started||room.players.length>=6))return send(c,{type:'deny'});
     const p=existing||{id:hello.id,name:hello.name,commander:hello.commander,life:room.life,damage:{}};
     if(!existing){room.players.push(p);session.keys[p.id]=hello.secret}
-    p.online=true;p.address=c.peer;
+    p.online=true;p.address=c.peer;if(lan)p.pub=hello.pub;
     const old=links.get(p.id);links.set(p.id,c);old?.close();
     c.on('data',m=>{if(links.get(p.id)===c)receive(p.id,m)});
     c.on('close',()=>{if(links.get(p.id)===c){links.delete(p.id);p.online=false;broadcast()}});
@@ -169,6 +181,27 @@ const Friends=(()=>{
       c.on('close',()=>{if(pending.get(m.id)?.c===c){pending.delete(m.id);if(!playing&&session)lobby()}});
       lobby();
     });
+  }
+  function pair(){
+    const local=lan;
+    view='';
+    local.pair(host,c=>{
+      if(host){
+        incoming(c);
+        if(playing)control();else lobby();
+        return;
+      }
+      uplink=c;
+      c.on('data',m=>{if(c===uplink)message(m)});
+      c.on('close',()=>{
+        if(c!==uplink)return;
+        uplink=null;ready=false;
+        if(playing){paint();toast('Disconnected · Table → Reconnect')}else lobby();
+      });
+      send(c,{type:'hello',id:session.id,name:session.name,secret:session.secret,commander:session.commander,pub:local.pub});
+      if(playing)closePanel();else lobby();
+      if(playing)send(c,{type:'board',state:visible()});
+    },()=>playing?control():lobby());
   }
   function connect(){
     if(!peer?.open||host||ready||uplink)return;
@@ -195,6 +228,14 @@ const Friends=(()=>{
     if(host)for(const p of room.players)p.online=p.id===s.id;
     checkpoint();lobby();
     try{
+      if(s.local){
+        const local=await LocalTable.create();
+        if(s!==session)return local.destroy();
+        peer=lan=local;
+        if(host){ready=true;me().pub=lan.pub;display();if(playing)publish()}
+        else pair();
+        return;
+      }
       if(!window.Peer)await script('https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js');
       if(s!==session)return;
       const node=peer=new Peer(host?linkId(s.code):random(),{secure:true});
@@ -213,45 +254,48 @@ const Friends=(()=>{
         if(node.disconnected&&!node.destroyed)node.reconnect();
         if(!host)connect();
       },4000);
-    }catch{leave(false);toast('Could not load multiplayer. Check your internet connection.')}
+    }catch{leave(false);toast(s.local?'Local pairing needs a browser with WebRTC support.':'Could not load multiplayer. Check your internet connection.')}
   }
   function leave(clear){
     if(!session)return;
     if(reader.open)reader.close();
     if(clear&&host)for(const c of links.values())send(c,{type:'end'});
-    if(clear)save('friends',null);else checkpoint();
+    if(clear)save(session.local?'localFriends':'friends',null);else checkpoint();
     clearInterval(watch);
     session=null;room=null;playing=ready=host=false;view='';links.clear();pending.clear();inbox=[];privateLook=null;
-    const node=peer;peer=uplink=null;node?.destroy();home();
+    const node=peer;lan=peer=uplink=null;node?.destroy();home();
   }
-  function setup(code=''){
-    const previous=read('friends',null);
+  function setup(code='',local=false){
+    const previous=read(local?'localFriends':'friends',null);
     modal('Multiplayer Table',`
-    ${previous&&lookup(previous.deck)?action('resume','Resume room '+esc(previous.code),'full'):''}
+    <div class="grid lanModes">${action('setup','Online',local?'':'primary')}${action('local','Local Wi-Fi',local?'primary':'')}</div>
+    ${local?'<p id="lanSetup">Experimental · 2–6 players</p><small>Use the same Wi-Fi or hotspot. Download the app and decks on every phone before going offline. The host pairs each guest separately.</small>':''}
+    ${previous&&lookup(previous.deck)?action(local?'resumeLocal':'resume','Resume room '+esc(previous.code),'full'):''}
     <label>Display name<input id="mpName" maxlength="20" value="${esc(previous?.name||'')}" placeholder="Your name"></label>
     <label>Choose a deck<select id="mpDeck">${[...decks,sample].map(d=>`<option value="${esc(d.id)}">${esc(d.name)}</option>`).join('')}</select></label>
-    <div class="line"><input id="mpCode" inputmode="numeric" maxlength="6" placeholder="Room code" value="${esc(code)}">${action('join','Join','primary')}</div>
-    <div class="line"><label>Starting life<input id="mpLife" type="number" value="40"></label>${action('create','Create room','full')}</div>
-    <small>2–6 friends · Internet required. The host keeps the table running. Starting another room replaces your saved multiplayer session. Solo saves stay separate.</small>`);
+    ${local?action('guest','Join local table','full'):`<div class="line"><input id="mpCode"  inputmode="numeric" maxlength="6" placeholder="Room code" value="${esc(code)}">${action('join','Join','primary')}</div>`}
+    <div class="line"><label>Starting life<input id="mpLife" type="number" value="40"></label>${action(local?'host':'create',local?'Host local table':'Create room','full')}</div>
+    <small>${local?'No internet required.':'2–6 friends · Internet required.'} The host keeps the table running. Starting another room replaces your saved multiplayer session. Solo saves stay separate.</small>`);
   }
-  function enter(create){
+  function enter(create,local=false){
     const name=$('#mpName').value.trim(),d=lookup($('#mpDeck').value);
-    const code=create?String(100000+Math.floor(Math.random()*900000)):$('#mpCode').value.trim();
-    if(!name||!/^\d{6}$/.test(code))return toast('Enter a name and a six-digit room code.');
+    const code=create||local?String(100000+Math.floor(Math.random()*900000)):$('#mpCode').value.trim();
+    if(!name)return toast('Enter your display name.');
+    if(!/^\d{6}$/.test(code))return toast('Enter a name and a six-digit room code.');
     const life=Math.max(1,Math.min(999,Math.floor(+$('#mpLife').value)||40));
     const id=random(),commander=d.list.filter(c=>c.commander).map(c=>c.name).join(' & ')||'No commander';
-    const s={host:create,id,code,name,deck:d.id,secret:random(),commander};
+    const s={local,host:create,id,code,name,deck:d.id,secret:random(),commander};
     if(create){
       s.keys={};s.room={owner:id,started:false,life,index:0,turn:1,phase:0,stack:[],log:[],players:[{id,name,commander,life,online:true,damage:{}}]};
     }
     boot(s);
   }
   function lobby(){
-    if(!session||playing)return;
+    if(!session||playing||lan?.pairing)return;
     const url=location.origin+location.pathname+'#room-'+session.code;
-    modal('Room '+session.code,`
-      <div class="mpInvite"><div><small>${ready?'ROOM CODE':host?'CONNECTING…':'WAITING FOR HOST…'}</small><b>${session.code}</b></div>${action('invite','Copy link')}</div>
-      ${host&&ready?'<div id="mpQR"></div>':''}
+    modal(session.local?'Local Wi-Fi':'Room '+session.code,`
+      ${session.local?(lan?(host?action('pair','Pair player','primary full'):uplink?'<p>Connected · waiting for host</p>':action('pair','Reconnect','primary full')):'Preparing…'):`<div class="mpInvite"><div><small>${ready?'ROOM CODE':host?'CONNECTING…':'WAITING FOR HOST…'}</small><b>${session.code}</b></div>${action('invite','Copy link')}</div>
+      ${host&&ready?'<div id="mpQR"></div>':''}`}
       ${[...pending].map(([id,{m}])=>row(m.name,action('approve:'+id,'Admit','primary')+action('reject:'+id,'Decline'))).join('')}
       ${room?.players.map(p=>row(p.name,`<small>${esc(p.commander)} · ${p.online?'Ready':'Away'}</small>`)).join('')||''}
       ${host&&ready&&room.players.filter(p=>p.online).length>=2?action('begin','Shuffle order & start','primary full'):''}
@@ -278,7 +322,7 @@ const Friends=(()=>{
       bar.style.top=($('#mat .bar').offsetTop+$('#mat .bar').offsetHeight+2)+'px';
     }
     const n=inbox.length+Number(!!privateLook),fx=effects();
-    bar.innerHTML=action('control',!ready?'Reconnecting…':n?'Table • '+n:'Table','mpMain')+
+    bar.innerHTML=action('control',!ready?(lan?'Table · Offline':'Reconnecting…'):n?'Table • '+n:'Table','mpMain')+
       (room.stack.length?action('control','Stack '+room.stack.length,'mpFx'):'')+
       (fx.length?action('effects',esc(fx[0].c.name)+(fx.length>1?' +'+(fx.length-1):''),'mpFx'):'')+
       room.players.map(p=>action('board:'+p.id,`${p.online?'':'○ '}${p===active()?'▶ ':''}${esc(p===me()?'You':p.name)} <b>${p.life}</b> <small>${esc(p.state?.hand??'–')} in hand</small>`,p===active()?'mpActive':'')).join('');
@@ -302,14 +346,14 @@ const Friends=(()=>{
   function control(){
     const requests=inbox.map((m,i)=>row((player(m.from)?.name||'Player')+' · '+requestLabel(m),
       action('yes:'+i,'Allow','primary')+action('no:'+i,'Decline'))).join('');
-    live('table','Table · '+session.code,`
+    live('table',lan?'Local Wi-Fi':'Table · '+session.code,`
       <p>${esc(active().name)}’s turn · ${room.turn} ${ready?'':'· Reconnecting'}</p>
       <div class="line">${action('phase',stages[room.phase]+(me()===active()?' →':''))}${action('stack','Add to stack')}</div>
       ${room.stack.map((item,i)=>row(item.name+' · '+item.text,i?'':action('resolve:'+item.id,'Clear top'))).join('')}
       ${requests}${privateLook?action('look','View private reveal','primary full'):''}
       <div class="grid">${action('totals','Life totals')}${action('effects','Active effects')}
       ${room.players.map(p=>action('board:'+p.id,esc(p.name)+' · '+p.life)).join('')}
-      ${host?action('pass','Advance turn'):''}${action('invite','Copy link')}</div>
+      ${host?action('pass','Advance turn'):''}${lan?(host?action('pair','Re-pair player'):!ready?action('pair','Reconnect'):''):action('invite','Copy link')}</div>
       <p>Recent actions</p>${room.log.slice(0,12).map(t=>'<small>'+esc(t)+'</small>').join('')}
       ${action('pause','Return home & save','full')}${action('exit',host?'End room':'Leave room','danger full')}`);
   }
@@ -376,6 +420,11 @@ const Friends=(()=>{
       ${action('track:'+id,'Show at table','primary full')}${action('clear:'+id,'Stop tracking','full')}`);
   }
   function privateSend(p,m){
+    if(lan){
+      const local=lan;
+      local.seal(p.pub,m).then(box=>{if(local===lan)post({type:'sealed',to:p.id,...box})}).catch(()=>toast('Could not send private reveal.'));
+      return;
+    }
     const c=peer.connect(p.address,{reliable:true,metadata:{kind:'private'}});
     c.on('open',()=>{send(c,m);setTimeout(()=>c.close(),8000)});
     c.on('error',()=>toast('Direct connection failed. Request again.'));
@@ -404,6 +453,7 @@ const Friends=(()=>{
   }
   function handle(button){
     const [key,a,b,c,d,op]=button.dataset.a.split(':');
+    if(lan?.pairing&&key==='close'){lan.handle('back');return true}
     if(key!=='mp'){
       if(session&&!playing&&key==='close'){leave(false);return true}
       if(!playing)return false;
@@ -416,6 +466,11 @@ const Friends=(()=>{
       return false;
     }
     if(a==='setup')setup();
+    else if(a==='local')setup('',true);
+    else if(a==='host'||a==='guest')enter(a==='host',true);
+    else if(a==='resumeLocal')boot(read('localFriends',null));
+    else if(a==='pair')pair();
+    else if(a==='lan')lan?.handle(b);
     else if(a==='join'||a==='create')enter(a==='create');
     else if(a==='resume')boot(read('friends',null));
     else if(a==='exit')ask('Leave table?',host?'This will end the room for everyone.':'Your seat will stay offline.','mp:confirm','Confirm');
@@ -487,7 +542,7 @@ const Friends=(()=>{
     }
     return true;
   }
-  const api={get waiting(){return !!session&&!playing},cancel:()=>leave(false),setup,handle,publish,paint,visible,get playing(){return playing}};
+  const api={get waiting(){return !!lan?.pairing||!!session&&!playing},cancel:()=>lan?.pairing?lan.handle('back'):leave(false),setup,handle,publish,paint,visible,get playing(){return playing}};
   return api;
 })();
 window.Friends=Friends;
