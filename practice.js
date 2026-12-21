@@ -26,28 +26,45 @@ window.Practice=(()=>{
       <label>Your deck${select('Mine',list,cfg.mine)}</label>
       <div class="grid"><label>Players${select('Count',[[1,'2 players'],[2,'3 players'],[3,'4 players']],cfg.count)}</label>
       <label>Starting life<input type="number" id="vpLife" min="1" max="999" value="${cfg.life}"></label></div>
-      <label>Deck opponents${select('Style',[['draw','Realistic · draw seven, then one per turn'],['train','Training · all deck cards available']],cfg.style)}</label>
+      <label>Opponent behaviour${select('CPU',[[0,'Classic · encounters'],[1,'Strategic CPU · saved decks']],+!!cfg.cpu)}</label>
+      <small id="vpGuide"></small>
+      <label id="vpMode">Deck opponents${select('Style',[['draw','Realistic · draw seven, then one per turn'],['train','Training · all deck cards available']],cfg.style)}</label>
       ${cfg.seats.map(row).join('')}
       <small>Generic seats use the Physical Practice pool. Deck seats use their own list. Review cards before playing. Mana and timing are estimates. You resolve card effects.</small>
       ${act('start','Start practice','primary full')}${act('preset','Save pod preset','full')}`);
+    function behaviour(){
+      const cpu=+val('CPU');
+      $('#vpMode').hidden=!!cpu;
+      $('#vpGuide').textContent=cpu?'Bots draw seven and play their own lands. Review each deck to check offline card data. Resolve complex effects and blocks manually.':'';
+      cfg.seats.forEach((s,i)=>{
+        const el=$('#vpDeck'+i);
+        el.options[0].disabled=!!cpu;
+        if(cpu&&!el.value)el.value=list.filter(([id])=>id!==val('Mine'))[i]?.[0]||list[0][0];
+      });
+    }
+    $('#vpCPU').onchange=behaviour;behaviour();
     $('#vpCount').onchange=()=>cfg.seats.forEach((_,i)=>$('#vpSeat'+i).hidden=i>=+val('Count'));
   }
   function collect(){
-    cfg.mine=val('Mine');cfg.life=Math.min(999,Math.max(1,Math.trunc(+val('Life'))||40));cfg.count=+val('Count');cfg.style=val('Style');
+    cfg.mine=val('Mine');cfg.life=Math.min(999,Math.max(1,Math.trunc(+val('Life'))||40));cfg.count=+val('Count');cfg.cpu=!!+val('CPU');cfg.style=cfg.cpu?'draw':val('Style');
     cfg.seats=cfg.seats.map((_,i)=>({id:val('Deck'+i),bracket:+val('B'+i),pressure:+val('P'+i)}));
   }
   function profile(d,all=false){
     if(!d)return E.generic;
     const edits=read('profile.'+d.id,{});
-    return d.list.map(c=>E.classify(c,data[K(c)],edits[K(c)])).filter(c=>all||c.trigger!=='skip');
+    if(cfg.cpu)Object.assign(edits,read('cpuProfile.'+d.id,{}));
+    return d.list.map(c=>{
+      const r=data[K(c)],card=E.classify(c,r,edits[K(c)]);
+      return cfg.cpu?PracticeCPU.analyse({...card,ignored:edits[K(c)]?.trigger==='skip'},r):card;
+    }).filter(c=>all||c.trigger!=='skip');
   }
   function review(i){
     const d=lookup(cfg.seats[i].id),items=profile(d,true);
-    const missing=d?.list.filter(c=>!data[K(c)]?.type).length;
+    const missing=d?.list.filter(c=>!data[K(c)]?.type||cfg.cpu&&data[K(c)]?.costText==null).length;
     page(tag(i)+' · '+(d?.name||'Generic'),`
       ${act('setup','Back to setup','full')}
-      <p>${items.filter(x=>x.trigger!=='skip').length} recognised encounters · ${items.length} cards</p>
-      ${d?`<small>Tap a card to change its role or cost. Edits apply to future games with this deck. ${missing?missing+' cards lack rules data. Download card data online for better matches.':''}</small>
+      <p>${items.filter(x=>x.trigger!=='skip').length} ${cfg.cpu?'playable cards':'recognised encounters'} · ${items.length} cards</p>
+      ${d?`<small>Tap a card to change its role or cost. Edits apply to future games with this deck. ${missing?missing+' cards lack full rules or cost data. Download card data online for better matches.':''}</small>
       ${act('load:'+i,'Update card data','full')}`:''}
       <div class="rows">${items.map((c,j)=>({c,j})).sort((a,b)=>Number(a.c.trigger==='skip')-Number(b.c.trigger==='skip')).map(({c,j})=>
         act('edit:'+i+':'+j,'<span>'+esc(c.name)+'<small>'+esc(c.kind)+' · '+c.mana+' mana</small></span>','deckrow')).join('')}</div>`);
@@ -56,7 +73,7 @@ window.Practice=(()=>{
     const d=lookup(cfg.seats[i].id),c=profile(d,true)[j];
     editing={d,i,c};
     page(c.name,`<p class="rules">${esc(c.text||'No rules text saved.')}</p>
-      ${d?`<label>Encounter or trigger${select('Role',Object.entries(E.categories),c.trigger)}</label>
+      ${d?`<label>Encounter or trigger${select('Role',Object.entries({...E.categories,...(cfg.cpu?{develop:'Permanent or land',ramp:'Ramp',draw:'Draw'}:{})}),c.trigger)}</label>
       <label>Estimated mana<input type="number" id="vpMana" value="${c.mana}"></label>
       <div class="grid"><label>Power<input id="vpPower" value="${esc(c.power??'')}"></label><label>Toughness<input id="vpTough" value="${esc(c.toughness??'')}"></label></div>
       ${act('saveEdit','Save role','primary full')}${act('clearEdit','Restore automatic role','full')}`:''}
@@ -65,11 +82,13 @@ window.Practice=(()=>{
   function create(){
     const seats=cfg.seats.slice(0,cfg.count).map((s,i)=>{
       const d=lookup(s.id);
+      if(cfg.cpu)return PracticeCPU.init({...s,name:d.name,generic:false},profile(d,true));
       const cards=profile(d,true).map(c=>c.trigger==='skip'?{name:c.name,ref:c.ref,type:c.type,commander:c.commander,trigger:'skip'}:c);
       return E.seat({...s,name:d?.name||'Opponent '+(i+1),generic:!d},cards,cfg.style);
     });
     const fresh=Table.game(lookup(cfg.mine));fresh.life=cfg.life;fresh.opponents=seats.map(()=>cfg.life);
     fresh.practice={cfg,seats,queue:[],log:[],plans:[],passing:false};
+    if(cfg.cpu)for(const s of seats)fresh.practice.log.push(s.name+' · '+(s.strategy.join(' / ')||'Midrange')+(s.mulligan?' · free mulligan':''));
     open({id:cfg.mine,game:fresh});
   }
   function open(session){
@@ -121,10 +140,13 @@ window.Practice=(()=>{
   function seat(i){
     const s=game().seats[i];
     page(tag(i)+' · '+s.name,`<div class="line">${btn('lifeSet',g.opponents[i]+' life')}${act('damage:'+i,s.damage+'/21 commander')}${act('table','Table')}</div>
+      ${s.cpu?`<p>Strategic CPU · ${esc(s.strategy.join(' / ')||'Midrange')}</p>
+      <small>${s.hand.length} in hand · ${s.field.filter(c=>c.land).length} lands · ${s.command.map(n=>esc(s.cards[n].name)+' in command (+'+2*(s.casts[n]||0)+')').join(', ')}</small>
+      ${s.cards.some(c=>c.partial)?'<small>Partial card data · update via Review before your next game.</small>':''}`:''}
       <p>Bracket ${s.bracket} · ${s.mana} estimated mana · ${E.live(i)?'Active':'Out'}</p>
       <div class="grid">${act('library:'+i,'Library · '+E.library(i).length)}${act('grave:'+i,'Graveyard · '+s.spent.length)}</div>
       ${s.field.map(c=>`<article><strong>${esc(c.name)} ${c.creature?esc((c.power??'?')+'/'+(c.toughness??'?')):''}</strong>
-      <small>${c.creature?[c.tapped?'Tapped':'Untapped',c.goaded?'Goaded':c.blockerOnly?'Blocker':'Attacker'].join(' · '):'Ongoing effect'}</small>
+      <small>${c.creature?[c.tapped?'Tapped':'Untapped',c.goaded?'Goaded':s.cpu?'Creature':c.blockerOnly?'Blocker':'Attacker'].join(' · '):s.cpu?esc(c.type||c.kind)+(c.tapped?' · Tapped':' · Untapped'):'Ongoing effect'}</small>
       <p class="rules">${esc(c.text)}</p><div class="line">${c.creature?act('goad:'+i+':'+c.cid,c.goaded?'Ungoad':'Goad')+act('stats:'+i+':'+c.cid,'Edit P/T'):''}
       ${act('take:'+i+':'+c.cid+':field','Steal','primary')}${act('remove:'+i+':'+c.cid,'Remove','danger')}</div></article>`).join('')||'<p>Nothing in play yet.</p>'}
       <details><summary>Exiled · ${s.exiled?.length||0}</summary>${(s.exiled||[]).map(n=>'<p>'+esc(s.cards[n].name)+'</p>').join('')}</details>`);
@@ -132,9 +154,9 @@ window.Practice=(()=>{
   function plans(){
     const p=game(),choices=[];
     p.seats.forEach((s,i)=>s.cards.forEach(c=>{
-      if(c.trigger!=='skip'&&(s.hand.includes(c.cid)||s.lib.includes(c.cid)))choices.push([i+'-'+c.cid,tag(i)+' · '+c.name]);
+      if(c.trigger!=='skip'&&(!s.cpu||!c.land)&&(s.hand.includes(c.cid)||s.lib.includes(c.cid)))choices.push([i+'-'+c.cid,tag(i)+' · '+c.name]);
     }));
-    page('Plan encounter',`<p>Schedule an opponent action during a future end turn. Costs and draw restrictions still apply. Use Training for reliable access.</p>
+    page('Plan encounter',`<p>Schedule an opponent action during a future end turn. ${p.cfg.cpu?'Bots prioritise playable main-phase cards in hand.':'Costs and draw restrictions still apply. Use Training for reliable access.'}</p>
       <label>Turn<input type="number" id="vpTurn" value="${g.turn+Number(p.passing)}"></label>
       ${select('Plan',choices,'')}${act('add','Schedule','primary full')}
       ${p.plans.map((x,j)=>x.turn>=g.turn?act('drop:'+j,'T'+x.turn+' · '+tag(x.i)+' · '+esc(p.seats[x.i].cards[x.id].name)+' ×','full'):'').join('')}${act('table','Back','full')}`);
@@ -151,13 +173,17 @@ window.Practice=(()=>{
       ${attacker?`<p>${esc(attacker.power??'?')}/${esc(attacker.toughness??'?')} attacking ${e.defender?esc(p.seats[e.defender-1].name):'you'}</p>`:''}
       ${e.target?'<p>Target · '+esc(e.target)+'</p>':''}
       <p class="rules">${esc(c.text)}</p></article>
-      <small>Resolve effects on your board manually. Respond returns to your cards and keeps this event pending.</small>
+      <small>${s.cpu&&e.aim?.who?'Resolve removes the targeted CPU permanent. Apply other effects manually.':s.cpu&&c.trigger==='wipe'?'Apply this wipe manually to all affected boards.':'Resolve effects on your board manually.'} Respond returns to your cards and keeps this event pending.</small>
       ${act('back','Respond on my board','primary full')}
       <div class="grid">${e.attack?act('result:damage','Deal full damage')+act('result:destroy','Attacker dies')+act('result:handled','Handled manually'):act('result:resolve','Resolve')+act('result:counter','Countered')+act('result:skip','Not applicable')}
       ${act('seat:'+e.i,'View opponent')}</div>`);
   }
   function after(){
-    if(game().queue.length)event();else if(game().passing)toast('Round complete · tap Next turn');
+    if(game().queue.length)event();
+    else if(game().cfg.cpu&&[g.life>0,...game().seats.map((s,i)=>E.live(i))].filter(Boolean).length<=1){
+      const winner=game().seats.find((s,i)=>E.live(i));
+      page('Practice complete','<p>'+esc(winner?winner.name+' wins':g.life>0?'You win':'Draw')+'</p>'+act('table','Review game','full')+btn('restart','Play again','primary full'));
+    }else if(game().passing)toast('Round complete · tap Next turn');
   }
   function handle(button){
     const [a,k,v,w]=button.dataset.a.split(':'),i=+v,j=+w;
@@ -166,6 +192,7 @@ window.Practice=(()=>{
       if(!p)return false;
       if(a==='next'){
         if(p.queue.length)event();
+        else if(p.passing&&p.cfg.cpu&&p.cursor<p.seats.length){change(PracticeCPU.advance);after()}
         else if(p.passing)change(E.finish);
         else{change(E.round);after()}
         return true;
@@ -185,16 +212,23 @@ window.Practice=(()=>{
       }
       case 'edit':edit(i,j);break;
       case 'saveEdit':case 'clearEdit':{
-        const {d,c,i:seatIndex}=editing,edits=read('profile.'+d.id,{});
+        const {d,c,i:seatIndex}=editing,key=(cfg.cpu?'cpuProfile.':'profile.')+d.id,edits=read(key,{});
         if(k==='clearEdit')delete edits[c.ref];
         else edits[c.ref]={trigger:val('Role'),mana:Math.max(0,+val('Mana')),power:val('Power'),toughness:val('Tough')};
-        save('profile.'+d.id,edits);review(seatIndex);break;
+        save(key,edits);review(seatIndex);break;
       }
       case 'preset':collect();save('practicePod',cfg);toast('Pod saved');break;
       case 'start':{
         collect();
         const empty=cfg.seats.slice(0,cfg.count).findIndex(s=>s.id&&!profile(lookup(s.id)).length);
-        if(empty>=0)return toast(tag(empty)+' has no encounters. Review its roles first.');
+        if(!cfg.cpu&&empty>=0)return toast(tag(empty)+' has no encounters. Review its roles first.');
+        if(cfg.cpu){
+          const seats=cfg.seats.slice(0,cfg.count);
+          const invalid=seats.findIndex(s=>!lookup(s.id)||!profile(lookup(s.id),true).some(c=>c.land));
+          if(invalid>=0)return toast(tag(invalid)+' needs a deck with recognised lands. Review and update card data.');
+          const missing=seats.some(s=>lookup(s.id).list.some(c=>data[K(c)]?.costText==null));
+          if(missing)return ask('Limited CPU data','Some costs or card types are missing. Bots estimate mana and skip unknown cards. Use Review → Update card data online for better play.'+(saved()?' Starting replaces your practice save.':''),'vp:confirm','Play anyway');
+        }
         if(saved())ask('New practice game?','Replace the previous Virtual Practice game? Other saves stay separate.','vp:confirm','Start');
         else create();break;
       }

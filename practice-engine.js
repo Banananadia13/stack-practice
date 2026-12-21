@@ -76,6 +76,7 @@ const PracticeEngine=(()=>{
     log(s.name+' · '+c.name+(target?' → '+target:''));
   }
   function react(trigger,target='',force=false){
+    if(g.practice.cfg?.cpu)return PracticeCPU.react(trigger,target,force);
     const p=g.practice;
     if(p.passing||p.queue.length)return;
     for(const i of Table.shuffle(p.seats.map((_,i)=>i))){
@@ -86,6 +87,7 @@ const PracticeEngine=(()=>{
     }
   }
   function round(){
+    if(g.practice.cfg?.cpu)return PracticeCPU.round();
     const p=g.practice;p.passing=true;
     const players=[g.life,...g.opponents.map((n,i)=>live(i)?n:0)].map(life=>({life,poison:0}));
     p.seats.forEach((s,i)=>{
@@ -117,6 +119,7 @@ const PracticeEngine=(()=>{
     });
   }
   function finish(){
+    if(g.practice.cfg?.cpu)return PracticeCPU.finish();
     const p=g.practice;p.passing=false;
     Table.next(g,autoDraw);
     for(const s of p.seats){
@@ -127,6 +130,7 @@ const PracticeEngine=(()=>{
     log('Your turn');
   }
   function resolve(outcome){
+    if(g.practice.cfg?.cpu)return PracticeCPU.resolve(outcome);
     const p=g.practice,e=p.queue.shift(),s=p.seats[e.i],c=s.cards[e.id];
     if(e.attack){
       const attacker=s.field.find(x=>x.cid===e.id);
@@ -143,8 +147,10 @@ const PracticeEngine=(()=>{
     }else s.spent.push(e.id);
     log(c.name+' · '+outcome);
   }
-  function remove(i,id){
-    const s=g.practice.seats[i];s.field=s.field.filter(c=>c.cid!==id);s.spent.push(id);
+  function remove(i,id,zone="spent"){
+    const s=g.practice.seats[i];if(!s.field.some(x=>x.cid===id))return;
+    s.field=s.field.filter(c=>c.cid!==id);
+    if(s.cpu)PracticeCPU.leave(s,id,zone);else s.spent.push(id);
     g.practice.queue=g.practice.queue.filter(e=>!e.attack||e.i!==i||e.id!==id);
   }
   function library(i){
@@ -169,6 +175,7 @@ const PracticeEngine=(()=>{
     g.cards[uid]={foreign:{name:c.name,pt,key:c.ref||ref,type:c.type||(original.creature||c.trigger==='body'?'Creature':''),text:c.text||''},
       owner:{i,id,field},tapped:!!field?.tapped};
     g.board.push(uid);
+    if(s.cpu)PracticeCPU.refresh(s);
     log('Stole '+c.name+' from '+s.name+' · '+zone);
     return uid;
   }
@@ -177,13 +184,15 @@ const PracticeEngine=(()=>{
     if(to==='field'){
       s.field.push({...field||c,creature:field?.creature??(c.trigger==='body'||/Creature/.test(c.type||'')),op:i+1,born:g.turn,
         keywords:c.text,abilityText:c.text,tapped:!!item.tapped,goaded:false});
-    }else if(to==='grave')s.spent.push(id);
+    }else if(s.cpu&&c.commander&&['grave','exile'].includes(to))s.command.push(id);
+    else if(to==='grave')s.spent.push(id);
     else if(to==='exile')(s.exiled??=[]).push(id);
     else if(to==='hand')s.hand.push(id);
     else{
       const pile=s.generic||g.practice.cfg.style==='train'?s.hand:s.lib;
       if(to==='bottom')pile.push(id);else pile.unshift(id);
     }
+    if(s.cpu)PracticeCPU.refresh(s);
     Table.move(g,uid,'exile');g.exile.pop();delete g.cards[uid];
     log(c.name+' → '+s.name+' · '+to);
   }

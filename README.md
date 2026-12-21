@@ -92,3 +92,11 @@ This separate offline solo table uses the Virtual Playtest board and a snapshot 
 Realistic deck seats draw seven plus their commander in reserve and one card per round. Training and generic seats can use their entire encounter pool. End turn runs a simplified opponent round. Practice opens the action checks and scheduler. Respond leaves an encounter pending while you play cards. Resolve records a spent spell or a persistent permanent. Apply effects, targets, damage exceptions and blocks manually. Not applicable returns the encounter to its pool. Mana, timing and card classification are approximations. The simulator does not execute arbitrary card text.
 
 In Virtual Practice, tap a seat and use Steal on a permanent, or browse Library or Graveyard. Stolen cards enter your battlefield directly. Hold one to return control or move it to an owner zone. In Training and generic seats, Library represents the remaining encounter pool excluding commanders. Graveyard uses the simulator's spent cards. Resolve costs and card-specific effects manually.
+
+### Strategic CPU (stage 1)
+
+Open Virtual Practice and select Strategic CPU under Opponent behaviour. Pick a saved deck per seat. Before travel, use Review → Update card data for each opponent, then save decks offline for artwork. Classic remains the default. Starting another practice game replaces the current practice save.
+
+Bots take one free redraw on extreme land counts, draw each turn, play lands, tap sources, score actions and consider public threats across all players. Bracket affects choice variation, mana reservation and short follow-up estimates. Aggression changes removal thresholds and combat risk. Commanders return to command on removal or counter and cost two more per prior command cast. Resolve, Countered and Not applicable continue the paused turn. Skipping refunds payment. Check the Practice log for land drops and actions.
+
+This is a practice simulation. Coloured costs use saved simple symbols. Conditional mana, fetch lands, unusual costs, alternative faces and triggers are approximations. Missing data limits plays. Apply blocks, wipes, effects on your own board, secondary effects and complex card text manually. Use the response menu for events the tabletop cannot infer. No automatic combo execution.

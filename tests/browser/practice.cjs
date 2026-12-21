@@ -44,6 +44,19 @@ const {chromium}=require('playwright-core'),assert=require('node:assert/strict')
  await click('home');
  assert.equal(await page.evaluate(()=>{start(decks[0]);return JSON.stringify(g)}),solo);
  assert.equal(await page.locator('#vpBar').count(),0);
+ await click('home');await click('vp:new');
+ await page.selectOption('#vpCPU','1');
+ await page.selectOption('#vpCount','1');
+ await page.selectOption('#vpDeck0',ids[2]);
+ await click('vp:start');await click('vp:confirm');await click('keep');
+ assert.equal(await page.evaluate(()=>g.practice.seats[0].hand.length),7);
+ await click('next');
+ const before=await page.evaluate(()=>JSON.stringify(g.practice));
+ await page.reload();await click('vp:new');await click('vp:resume');
+ assert.equal(await page.evaluate(()=>JSON.stringify(g.practice)),before);
+ await page.evaluate(()=>closePanel());
+ await click('vp:seat:0');assert((await page.locator('#sheet').innerText()).includes('Strategic CPU'));
+ console.log('Offline Strategic CPU setup, opening hand, turn and reload passed');
  assert.deepEqual(errors,[]);console.log('Offline pod, scheduled encounter, response, life, reload and solo isolation passed');
  }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

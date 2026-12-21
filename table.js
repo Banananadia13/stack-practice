@@ -204,7 +204,7 @@ function importDeck(){
 let loading=new Set();
 async function resolveDeck(d,profile=false) {
   if((d.art===false&&!profile) || loading.has(d.id) || navigator.onLine===false)return;
-  const missing=[...new Map(d.list.filter(c=>!data[K(c)]||profile&&data[K(c)].mv==null).map(c=>[K(c),c])).values()];
+  const missing=[...new Map(d.list.filter(c=>!data[K(c)]||profile&&data[K(c)].costText==null).map(c=>[K(c),c])).values()];
   if(!missing.length)return;
   loading.add(d.id);
   const norm=n=>n.normalize('NFD').toLowerCase().split(' // ')[0].replace(/[^a-z0-9]/g,'');
@@ -223,7 +223,7 @@ async function resolveDeck(d,profile=false) {
             [v.name,v.flavor_name,...(v.card_faces||[]).flatMap(f=>[f.name,f.flavor_name])].some(n=>n&&norm(n)===norm(c.name)));
           if(!match){if(!pass&&c.set&&c.number)retry.push(c);continue}
           const faces=match.image_uris?[match]:match.card_faces||[];
-          data[K(c)]={mv:match.cmc,power:match.power??match.card_faces?.[0]?.power,toughness:match.toughness??match.card_faces?.[0]?.toughness,faces:faces.map(f=>f.image_uris?.normal).filter(Boolean),type:match.type_line||'',text:match.oracle_text||match.card_faces?.map(f=>f.oracle_text).join('\n')||''};
+          data[K(c)]={mv:match.cmc,costText:match.mana_cost??match.card_faces?.[0]?.mana_cost??"",production:match.produced_mana,power:match.power??match.card_faces?.[0]?.power,toughness:match.toughness??match.card_faces?.[0]?.toughness,faces:faces.map(f=>f.image_uris?.normal).filter(Boolean),type:match.type_line||'',text:match.oracle_text||match.card_faces?.map(f=>f.oracle_text).join('\n')||''};
         }
         if(deck===d){refreshImages();arrange();if(globalThis.Friends?.playing)Friends.publish()}
         await new Promise(r=>setTimeout(r,180));
