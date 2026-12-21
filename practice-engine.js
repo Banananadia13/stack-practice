@@ -147,5 +147,45 @@ const PracticeEngine=(()=>{
     const s=g.practice.seats[i];s.field=s.field.filter(c=>c.cid!==id);s.spent.push(id);
     g.practice.queue=g.practice.queue.filter(e=>!e.attack||e.i!==i||e.id!==id);
   }
-  return {seat,live,react,round,finish,resolve,remove,classify,categories,triggers,generic,log};
+  function library(i){
+    const s=g.practice.seats[i];
+    return s.generic||g.practice.cfg?.style==='train'?s.hand.filter(n=>!s.cards[n].commander):s.lib.slice();
+  }
+  function steal(i,zone,id,ref){
+    const p=g.practice,s=p.seats[i],c=s.cards[id];
+    if(!c)return;
+    const field=s.field.find(x=>x.cid===id);
+    if(zone==='field'){
+      if(!field)return;
+      s.field=s.field.filter(x=>x!==field);
+      p.queue=p.queue.filter(e=>!(e.attack&&e.i===i&&e.id===id));
+    }else{
+      const src=zone==='grave'?s.spent:zone==='library'&&library(i).includes(id)?(s.lib.includes(id)?s.lib:s.hand):null;
+      if(!src||!src.includes(id))return;
+      src.splice(src.indexOf(id),1);
+    }
+    const original=field||c,uid=++g.seq;
+    const pt=original.power!=null&&original.toughness!=null?original.power+'/'+original.toughness:'';
+    g.cards[uid]={foreign:{name:c.name,pt,key:c.ref||ref,type:c.type||(original.creature||c.trigger==='body'?'Creature':''),text:c.text||''},
+      owner:{i,id,field},tapped:!!field?.tapped};
+    g.board.push(uid);
+    log('Stole '+c.name+' from '+s.name+' · '+zone);
+    return uid;
+  }
+  function giveBack(uid,to){
+    const item=g.cards[uid],{i,id,field}=item.owner,s=g.practice.seats[i],c=s.cards[id];
+    if(to==='field'){
+      s.field.push({...field||c,creature:field?.creature??(c.trigger==='body'||/Creature/.test(c.type||'')),op:i+1,born:g.turn,
+        keywords:c.text,abilityText:c.text,tapped:!!item.tapped,goaded:false});
+    }else if(to==='grave')s.spent.push(id);
+    else if(to==='exile')(s.exiled??=[]).push(id);
+    else if(to==='hand')s.hand.push(id);
+    else{
+      const pile=s.generic||g.practice.cfg.style==='train'?s.hand:s.lib;
+      if(to==='bottom')pile.push(id);else pile.unshift(id);
+    }
+    Table.move(g,uid,'exile');g.exile.pop();delete g.cards[uid];
+    log(c.name+' → '+s.name+' · '+to);
+  }
+  return {library,steal,giveBack,seat,live,react,round,finish,resolve,remove,classify,categories,triggers,generic,log};
 })();

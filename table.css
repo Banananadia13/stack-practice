@@ -385,3 +385,7 @@ dialog.zoomMenu{position:fixed;inset:calc(max(4px,env(safe-area-inset-top)) + 58
 .vpMain{background:#43334c;color:#ffdaa8}
 .vpAlert{background:#ffbf83;color:#211727}
 .vpOut{text-decoration:line-through}
+.vpTake{justify-content:flex-start;text-align:left;min-height:54px;padding:7px 10px}
+.vpTake img{width:42px;border-radius:4px}
+.vpTake b{margin-left:auto;color:#ffcb98}
+.vpTake small{font-weight:400}

@@ -237,8 +237,10 @@ async function resolveDeck(d,profile=false) {
   }finally{loading.delete(d.id)}
 }
 const labels={board:'Battlefield',library:'Library',hand:'Hand',grave:'Graveyard',exile:'Exile',command:'Command'};
-const entry=id=>g.cards[id].token||deck.list[g.cards[id].ref];
+const entry=id=>g.cards[id].foreign||g.cards[id].token||deck.list[g.cards[id].ref];
 const info=id=>{
+  const f=g.cards[id].foreign;
+  if(f)return {type:f.type,text:f.text,...data[f.key]};
   const r=g.cards[id].remote;
   return r?{type:r.type,text:r.text,faces:[r.art]}:deck.art===false?{}:data[K(entry(id))]||{};
 };
@@ -266,6 +268,7 @@ function card(id,cls=''){
   if(c.parent)badges.push('↳ '+esc(entry(c.parent).name));
   if(c.goad)badges.push('Goaded');
   if(c.effect)badges.push('Effect');
+  if(c.owner)badges.push('Stolen · P'+(c.owner.i+2));
   if(c.copy)badges.push('Copy');
   if(c.flip&&!info(id).faces?.[1])badges.push('Flipped');
   return btn('card:'+id,picture(id)+(badges.length?`<em>${badges.join(' · ')}</em>`:''),'card '+cls+(globalThis.ComboGuide?.matches(id)?' comboGlow':'')+(c.tapped?' tapped':'')+(c.flip&&!info(id).faces?.[1]?' flipped':''),`aria-label="${esc(name+(c.tapped?', tapped':''))}" data-id="${id}"`);
@@ -478,12 +481,16 @@ function inspect(id,details=false){
   const move=(to,t,cl='')=>btn('move:'+id+':'+to,t,cl);
   if(!on)acts+=move('board','Play','primary')+move('tapped','Play tapped');
   if(on)acts+=btn('tap:'+id,c.tapped?'Untap':'Tap','primary')+btn('count:'+id,'Counters')+btn('copy:'+id,'Copy')+btn('flip:'+id,'Flip');
+  if(c.owner){
+    acts+=btn('vp:return:'+id,'Return control')+move('grave','Owner’s graveyard')+move('hand','Owner’s hand')+move('exile','Exile')+move('top','Owner’s library top')+move('bottom','Owner’s library bottom');
+  }else{
   if(z!=='hand')acts+=move('hand','To hand');
   if(z!=='grave')acts+=move('grave',z==='hand'?'Discard':'Graveyard');
   if(z!=='exile')acts+=move('exile','Exile');
   if(entry(id).commander&&z!=='command')acts+=move('command','Command zone');
   if(c.token||c.copy)acts+=btn('remove:'+id,'Remove','danger');
   acts+=move('top','Library top')+move('bottom','Library bottom')+move('position','Library position');
+  }
   if(on&&globalThis.Friends?.playing)acts+=btn('mp:effect:'+id,c.effect?'Edit effect':'Track effect');
   if(on&&g.board.length>1)acts+=btn('attach:'+id,c.parent?'Detach':'Attach');
   if(part.text||face(id))acts+=btn('text:'+id,'Read card');
@@ -586,6 +593,7 @@ function more(){
 }
 
 function transfer(id,to,pos=0){
+  if(g.cards[id].owner)return change(()=>PracticeEngine.giveBack(id,to),true);
   const z=Table.zone(g,id),shuffle=z==='library'&&afterSearch;
   change(()=>{
     if(to==='bottom')pos=g.library.length;
@@ -672,7 +680,7 @@ function doAction(button){
       if(t==='position'){modal('Position from top',`<input id="qty" type="number" value="1" min="1" max="${g.library.length+1}">${btn('pos:'+id,'Move','primary full')}`);break}
       transfer(id,t);break;
     case 'pos':transfer(id,'position',qty()-1);break;
-    case 'copy':change(()=>{g.cards[++g.seq]={ref:g.cards[id].ref,token:g.cards[id].token,copy:true};g.board.push(g.seq)});break;
+    case 'copy':change(()=>{g.cards[++g.seq]={ref:g.cards[id].ref,token:g.cards[id].token,foreign:g.cards[id].foreign,copy:true};g.board.push(g.seq)});break;
     case 'remove':change(()=>{Table.move(g,id,'exile');g.exile.pop();delete g.cards[id]});break;
     case 'count':counterPanel(id);break;
     case 'custom':addCount(id,$('#custom').value.trim(),1);break;

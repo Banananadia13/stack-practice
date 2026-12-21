@@ -65,7 +65,7 @@ window.Practice=(()=>{
   function create(){
     const seats=cfg.seats.slice(0,cfg.count).map((s,i)=>{
       const d=lookup(s.id);
-      const cards=profile(d,true).map(c=>c.trigger==='skip'?{name:c.name,commander:c.commander,trigger:'skip'}:c);
+      const cards=profile(d,true).map(c=>c.trigger==='skip'?{name:c.name,ref:c.ref,type:c.type,commander:c.commander,trigger:'skip'}:c);
       return E.seat({...s,name:d?.name||'Opponent '+(i+1),generic:!d},cards,cfg.style);
     });
     const fresh=Table.game(lookup(cfg.mine));fresh.life=cfg.life;fresh.opponents=seats.map(()=>cfg.life);
@@ -94,20 +94,45 @@ window.Practice=(()=>{
       ${btn('next',p.queue.length?'Return to encounter':p.passing?'Start next turn':'End turn','primary full')}
       <p>Recent actions</p>${p.log.map(l=>'<small>'+esc(l)+'</small>').join('')||'<small>No actions yet</small>'}`);
   }
+  function browse(i,zone){
+    const s=game().seats[i],lib=zone==='library',ids=lib?E.library(i):s.spent.slice().reverse();
+    const pool=lib&&(s.generic||game().cfg.style==='train');
+    page(tag(i)+' · '+(lib?'Library':'Graveyard')+' · '+ids.length,`
+      <div class="line">${act('seat:'+i,'Back')}${lib&&ids.length?act('take:'+i+':'+(pool?ids[Math.floor(Math.random()*ids.length)]:ids[0])+':library',pool?'Steal random card':'Steal top card','primary'):''}</div>
+      <p>${esc(s.name)} · ${pool?'Remaining encounter pool, excluding commanders.':lib?'Undrawn cards in library order.':'Resolved spells, countered spells and removed permanents.'}</p>
+      <input id="vpSearch" type="search" placeholder="Find a card" aria-label="Find a card">
+      <div class="rows" id="vpResults"></div>`);
+    function list(){
+      const query=$('#vpSearch').value.toLowerCase().trim();
+      $('#vpResults').innerHTML=ids.map((n,k)=>{
+        const c=s.cards[n];if(!c.name.toLowerCase().includes(query))return '';
+        const r=reference(s,c),art=data[r]?.faces?.[0];
+        return act('take:'+i+':'+n+':'+zone,`${/^https:\/\/cards\.scryfall\.io\//.test(art)?'<img alt="" loading="lazy" src="'+esc(art)+'">':''}<span>${lib&&!pool?k+1+'. ':''}${esc(c.name)}<small>${esc(data[r]?.type||c.type||'')}</small></span><b>Steal</b>`,'vpTake');
+      }).join('')||'<small>No cards found.</small>';
+    }
+    $('#vpSearch').oninput=list;list();
+  }
+  function reference(s,c){
+    if(c.ref)return c.ref;
+    const original=lookup(s.id)?.list[c.cid];
+    if(original?.name===c.name)return K(original);
+    return Object.keys(data).find(k=>k.split('|')[0]===c.name);
+  }
   function seat(i){
     const s=game().seats[i];
     page(tag(i)+' · '+s.name,`<div class="line">${btn('lifeSet',g.opponents[i]+' life')}${act('damage:'+i,s.damage+'/21 commander')}${act('table','Table')}</div>
       <p>Bracket ${s.bracket} · ${s.mana} estimated mana · ${E.live(i)?'Active':'Out'}</p>
+      <div class="grid">${act('library:'+i,'Library · '+E.library(i).length)}${act('grave:'+i,'Graveyard · '+s.spent.length)}</div>
       ${s.field.map(c=>`<article><strong>${esc(c.name)} ${c.creature?esc((c.power??'?')+'/'+(c.toughness??'?')):''}</strong>
       <small>${c.creature?[c.tapped?'Tapped':'Untapped',c.goaded?'Goaded':c.blockerOnly?'Blocker':'Attacker'].join(' · '):'Ongoing effect'}</small>
       <p class="rules">${esc(c.text)}</p><div class="line">${c.creature?act('goad:'+i+':'+c.cid,c.goaded?'Ungoad':'Goad')+act('stats:'+i+':'+c.cid,'Edit P/T'):''}
-      ${act('remove:'+i+':'+c.cid,'Remove','danger')}</div></article>`).join('')||'<p>Nothing in play yet.</p>'}
-      <details><summary>Used cards · ${s.spent.length}</summary>${s.spent.map(n=>'<p>'+esc(s.cards[n].name)+'</p>').join('')}</details>`);
+      ${act('take:'+i+':'+c.cid+':field','Steal','primary')}${act('remove:'+i+':'+c.cid,'Remove','danger')}</div></article>`).join('')||'<p>Nothing in play yet.</p>'}
+      <details><summary>Exiled · ${s.exiled?.length||0}</summary>${(s.exiled||[]).map(n=>'<p>'+esc(s.cards[n].name)+'</p>').join('')}</details>`);
   }
   function plans(){
     const p=game(),choices=[];
     p.seats.forEach((s,i)=>s.cards.forEach(c=>{
-      if(c.trigger!=='skip'&&!s.spent.includes(c.cid)&&!s.field.some(x=>x.cid===c.cid))choices.push([i+'-'+c.cid,tag(i)+' · '+c.name]);
+      if(c.trigger!=='skip'&&(s.hand.includes(c.cid)||s.lib.includes(c.cid)))choices.push([i+'-'+c.cid,tag(i)+' · '+c.name]);
     }));
     page('Plan encounter',`<p>Schedule an opponent action during a future end turn. Costs and draw restrictions still apply. Use Training for reliable access.</p>
       <label>Turn<input type="number" id="vpTurn" value="${g.turn+Number(p.passing)}"></label>
@@ -177,6 +202,15 @@ window.Practice=(()=>{
       case 'resume':open(saved());break;
       case 'table':hub();break;
       case 'seat':seat(i);break;
+      case 'library':case 'grave':browse(i,k);break;
+      case 'take':{
+        const zone=button.dataset.a.split(':')[4],s=p.seats[i];
+        let uid;
+        change(()=>{uid=E.steal(i,zone,j,reference(s,s.cards[j]))},true);
+        toast(uid?s.cards[j].name+' · now on your battlefield':'Card no longer available');
+        break;
+      }
+      case 'return':change(()=>E.giveBack(i,'field'),true);break;
       case 'event':event();break;
       case 'back':closePanel();break;
       case 'result':change(()=>E.resolve(v));after();break;
