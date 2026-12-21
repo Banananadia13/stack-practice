@@ -100,3 +100,11 @@ Open Virtual Practice and select Strategic CPU under Opponent behaviour. Pick a 
 Bots take one free redraw on extreme land counts, draw each turn, play lands, tap sources, score actions and consider public threats across all players. Bracket affects choice variation, mana reservation and short follow-up estimates. Aggression changes removal thresholds and combat risk. Commanders return to command on removal or counter and cost two more per prior command cast. Resolve, Countered and Not applicable continue the paused turn. Skipping refunds payment. Check the Practice log for land drops and actions.
 
 This is a practice simulation. Coloured costs use saved simple symbols. Conditional mana, fetch lands, unusual costs, alternative faces and triggers are approximations. Missing data limits plays. Apply blocks, wipes, effects on your own board, secondary effects and complex card text manually. Use the response menu for events the tabletop cannot infer. No automatic combo execution.
+
+### Strategic CPU (stage 2)
+
+Tap a live opponent → Attack this opponent, select one attacker and review predicted blocks before confirming. Incoming attacks offer the same preview plus manual outcomes. Each combat uses up to two blockers per attacker. Basic evasion, first/double strike, trample, deathtouch, indestructible and lifelink are estimated from saved text. Check conditional keywords, legal attackers and unusual damage effects manually.
+
+Bots can respond to one another with protection and counters, up to four pending spells. Resolve the visible top spell first. Supported sweeps show affected cards before resolution. These include Wrath of God, Damnation, Blasphemous Act, Sunfall (incubate manually) and Ruinous Ultimatum. Stolen cards return to their owners when removed. Handled manually consumes the spell without applying automatic effects.
+
+Supported plays include Reanimate, Karmic Guide, Entomb, common tutors, simple fixed-size creature token spells and some enter/death triggers. Examples include Elemental Bond and Vaultborn Tyrant. See the Practice log for applied actions. Other effects still need manual resolution. No network connection is required after the app and card data are saved.

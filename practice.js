@@ -35,7 +35,7 @@ window.Practice=(()=>{
     function behaviour(){
       const cpu=+val('CPU');
       $('#vpMode').hidden=!!cpu;
-      $('#vpGuide').textContent=cpu?'Bots draw seven and play their own lands. Review each deck to check offline card data. Resolve complex effects and blocks manually.':'';
+      $('#vpGuide').textContent=cpu?'Bots draw seven and play their own lands. Review each deck to check offline card data. Tap a rival to attack. Preview combat and supported wipes before resolving.':'';
       cfg.seats.forEach((s,i)=>{
         const el=$('#vpDeck'+i);
         el.options[0].disabled=!!cpu;
@@ -73,7 +73,7 @@ window.Practice=(()=>{
     const d=lookup(cfg.seats[i].id),c=profile(d,true)[j];
     editing={d,i,c};
     page(c.name,`<p class="rules">${esc(c.text||'No rules text saved.')}</p>
-      ${d?`<label>Encounter or trigger${select('Role',Object.entries({...E.categories,...(cfg.cpu?{develop:'Permanent or land',ramp:'Ramp',draw:'Draw'}:{})}),c.trigger)}</label>
+      ${d?`<label>Encounter or trigger${select('Role',Object.entries({...E.categories,...(cfg.cpu?{tokens:'Create tokens',tutor:'Tutor',revive:'Reanimate',develop:'Permanent or land',ramp:'Ramp',draw:'Draw'}:{})}),c.trigger)}</label>
       <label>Estimated mana<input type="number" id="vpMana" value="${c.mana}"></label>
       <div class="grid"><label>Power<input id="vpPower" value="${esc(c.power??'')}"></label><label>Toughness<input id="vpTough" value="${esc(c.toughness??'')}"></label></div>
       ${act('saveEdit','Save role','primary full')}${act('clearEdit','Restore automatic role','full')}`:''}
@@ -144,6 +144,7 @@ window.Practice=(()=>{
       <small>${s.hand.length} in hand · ${s.field.filter(c=>c.land).length} lands · ${s.command.map(n=>esc(s.cards[n].name)+' in command (+'+2*(s.casts[n]||0)+')').join(', ')}</small>
       ${s.cards.some(c=>c.partial)?'<small>Partial card data · update via Review before your next game.</small>':''}`:''}
       <p>Bracket ${s.bracket} · ${s.mana} estimated mana · ${E.live(i)?'Active':'Out'}</p>
+      ${s.cpu&&E.live(i)&&!game().passing&&!game().queue.length?act('attack:'+i,'Attack this opponent','primary full'):''}
       <div class="grid">${act('library:'+i,'Library · '+E.library(i).length)}${act('grave:'+i,'Graveyard · '+s.spent.length)}</div>
       ${s.field.map(c=>`<article><strong>${esc(c.name)} ${c.creature?esc((c.power??'?')+'/'+(c.toughness??'?')):''}</strong>
       <small>${c.creature?[c.tapped?'Tapped':'Untapped',c.goaded?'Goaded':s.cpu?'Creature':c.blockerOnly?'Blocker':'Attacker'].join(' · '):s.cpu?esc(c.type||c.kind)+(c.tapped?' · Tapped':' · Untapped'):'Ongoing effect'}</small>
@@ -164,18 +165,58 @@ window.Practice=(()=>{
   function current(){
     const e=game().queue[0];return game().seats[e.i].cards[e.id];
   }
+  function prediction(f){
+    const names=f.blocks.map(x=>esc(x.name)+' '+esc(x.power)+'/'+esc(x.toughness)+(f.killed.includes(x.cid)?' (dies)':''));
+    return `<article><strong>${names.length?'Blocked by '+names.join(' and '):'Unblocked'}</strong>
+      <p>${f.loss} damage to defender · Attacker ${f.dies?'dies':'survives'}</p>
+      ${f.gain||f.heal?'<small>Life gained · attacking player +'+f.gain+' · defending player +'+f.heal+'</small>':''}</article>`;
+  }
+  function attackMenu(i,id){
+    const s=game().seats[i],cpu=PracticeCPU;
+    if(id!==undefined){
+      const f=cpu.preview(i,id);if(!f)return attackMenu(i);
+      page(entry(id).name,`<small>Attacking ${esc(s.name)}</small>${prediction(f)}
+        ${act('swing:'+i+':'+id,'Confirm combat','primary full')}${act('attack:'+i,'Choose another creature','full')}`);
+      return;
+    }
+    const rows=g.board.filter(n=>cpu.preview(i,n)).map(n=>{
+      const a=cpu.mine(n);
+      return act('vs:'+i+':'+n,esc(a.name)+' · '+esc(a.power)+'/'+esc(a.toughness),'full');
+    });
+    page('Attack '+s.name,`<small>Choose one attacker at a time. Check summoning sickness and unusual abilities yourself. The CPU chooses up to two blockers per attacker.</small>
+      ${rows.join('')||'<p>No available attackers.</p>'}${act('seat:'+i,'Back','full')}`);
+  }
+  function guidance(e,c){
+    const cpu=PracticeCPU,p=game(),role=cpu.special(c);
+    if(e.reply)return 'Resolve this response first. Pending · '+p.queue.slice(1).map(x=>esc(p.seats[x.i].cards[x.id].name)).join(' → ');
+    if(e.attack)return 'Use the preview or handle combat manually.';
+    if(role==='wipe'){
+      const hits=cpu.swept(e.i,c).filter(h=>!e.shield?.includes(h.j));
+      return 'Resolve applies this wipe to all listed cards, including yours. '+(hits.map(h=>(h.j<0?'You':'P'+(h.j+2))+' · '+esc(h.x.name)).join(', ')||'No affected cards.')+(c.name==='Sunfall'?' Incubate manually.':'');
+    }
+    if(e.shield?.length)return 'The target is protected.';
+    if(role==='revive')return p.seats[e.i].spent.includes(e.aim?.uid)?'Resolve returns the selected creature to the CPU battlefield.':'Target has left the graveyard.';
+    if(role==='tutor')return 'The CPU searches and shuffles its library on resolution.';
+    if(role==='tokens')return 'Resolve creates the tokens.';
+    if(e.aim?.who)return 'Resolve removes the targeted CPU permanent. Apply other effects manually.';
+    if(c.trigger==='wipe')return 'Apply this wipe manually to all affected boards.';
+    return 'Manage your own board and any additional effects manually.';
+  }
   function event(){
     const p=game(),e=p.queue[0],c=current(),s=p.seats[e.i],art=data[c.ref]?.faces?.[0];
     const attacker=s.field.find(x=>x.cid===e.id);
+    const combat=s.cpu&&e.attack&&attacker?PracticeCPU.defend(attacker,PracticeCPU.boards()[e.defender]):null;
     page(e.attack?'Incoming attack':c.kind,`<small>${tag(e.i)} · ${esc(s.name)} · Turn ${g.turn}</small>
       <article>${/^https:\/\/cards\.scryfall\.io\//.test(art)?'<img src="'+esc(art)+'" alt="">':''}
       <h2>${esc(c.name)}</h2>
       ${attacker?`<p>${esc(attacker.power??'?')}/${esc(attacker.toughness??'?')} attacking ${e.defender?esc(p.seats[e.defender-1].name):'you'}</p>`:''}
       ${e.target?'<p>Target · '+esc(e.target)+'</p>':''}
       <p class="rules">${esc(c.text)}</p></article>
-      <small>${s.cpu&&e.aim?.who?'Resolve removes the targeted CPU permanent. Apply other effects manually.':s.cpu&&c.trigger==='wipe'?'Apply this wipe manually to all affected boards.':'Resolve effects on your board manually.'} Respond returns to your cards and keeps this event pending.</small>
+      ${combat?prediction(combat)+act('result:auto','Apply combat preview','primary full'):''}
+      <small>${s.cpu?guidance(e,c):'Resolve effects on your board manually.'} Respond returns to your cards and keeps this event pending.</small>
       ${act('back','Respond on my board','primary full')}
       <div class="grid">${e.attack?act('result:damage','Deal full damage')+act('result:destroy','Attacker dies')+act('result:handled','Handled manually'):act('result:resolve','Resolve')+act('result:counter','Countered')+act('result:skip','Not applicable')}
+      ${s.cpu&&!e.attack&&!c.perm&&!e.reply?act('result:handled','Handled manually'):''}
       ${act('seat:'+e.i,'View opponent')}</div>`);
   }
   function after(){
@@ -236,6 +277,9 @@ window.Practice=(()=>{
       case 'resume':open(saved());break;
       case 'table':hub();break;
       case 'seat':seat(i);break;
+      case 'attack':attackMenu(i);break;
+      case 'vs':attackMenu(i,j);break;
+      case 'swing':change(()=>PracticeCPU.swing(i,j),true);after();break;
       case 'library':case 'grave':browse(i,k);break;
       case 'take':{
         const zone=button.dataset.a.split(':')[4],s=p.seats[i];

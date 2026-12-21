@@ -51,3 +51,45 @@ for(const [name,raw] of ctx.list){
  }
  console.log(name,'offline CPU pod, 12 rounds, resume and card conservation passed');
 }
+ctx.entry=id=>ctx.g.cards[id].token||ctx.g.cards[id].foreign;
+ctx.info=id=>ctx.entry(id);
+const unit=(name,power,toughness,text='')=>card(name,{type:'Creature',power,toughness,text,mv:3});
+const wall=unit('Wall',2,4),bat=unit('Bat',2,1,'Flying, lifelink');
+assert.equal(C.defend(bat,{field:[wall],life:2}).loss,2);
+assert.equal(C.fight(unit('Giant',6,6,'Trample'),[wall]).loss,2);
+assert.equal(C.fight(unit('Knight',4,1,'First strike'),[wall]).dies,false);
+assert.equal(C.fight(unit('Knight',4,1,'Double strike'),[wall]).loss,0);
+assert(C.fight(wall,[unit('Snake',1,1,'Deathtouch')]).dies);
+function fixture(cards){
+ const x=bot(cards);x.hand=[];x.command=[];x.lib=[];x.field=[];return x;
+}
+function spell(x,id){
+ const p=start(x);p.queue=[{i:0,id}];E.resolve('resolve');
+}
+{
+ const x=fixture([card('Reanimate',{mv:1,type:'Sorcery'}),unit('Beast',7,7),card('Island')]);
+ const t=start(x);x.spent=[1];x.lib=[2];t.queue=[{i:0,id:0,aim:{uid:1}}];E.resolve('resolve');
+ assert.equal(x.field[0].name,'Beast');assert.equal(ctx.g.opponents[0],37);
+ const tutor=fixture([card('Entomb'),wall,bat]);tutor.lib=[1,2];spell(tutor,0);
+ assert.equal(tutor.spent.length,2);assert.equal(tutor.lib.length,1);
+}
+{
+ const x=fixture([unit('Maker',1,1,'When this creature enters, create two 1/1 white Soldier creature tokens.'),card('Island')]);
+ spell(x,0);assert.equal(x.field.length,3);assert(x.field[1].token);
+ const id=E.steal(0,'field',2);E.giveBack(id,'grave');assert.equal(x.spent.length,0);
+}
+{
+ const x=fixture([card('Wrath of God'),wall,bat]);x.field=[x.cards[1],x.cards[2]];
+ const t=start(x),uid=E.steal(0,'field',1);t.queue=[{i:0,id:0}];E.resolve('resolve');
+ assert(!ctx.g.cards[uid]);assert.equal(x.field.length,0);assert.equal(x.spent.length,3);
+}
+for(const counter of [false,true]){
+ const x=fixture([card('Wrath of God'),card('Counterspell'),...islands]),y=fixture([card('Heroic Intervention'),unit('Dragon',9,9),...islands]);
+ const t=start(x,y);t.passing=true;t.phase='main';t.cursor=0;
+ x.field=x.cards.slice(2,8);x.hand=counter?[0,1]:[0];y.hand=[0];y.field=y.cards.slice(1,4);y.lib=[5,6];
+ C.refresh(x);C.refresh(y);C.advance();
+ assert.equal(t.queue.length,counter?3:2);assert.equal(t.queue[0].reply,counter?'counter':'protect');
+ E.resolve('resolve');assert.equal(t.queue[0].id,0);assert.equal(t.queue[0].i,0);
+ E.resolve('resolve');assert.equal(y.field.some(c=>c.name==='Dragon'),!counter);
+}
+console.log('Combat trades, evasion, reanimation, tutoring, tokens, stolen cards, wipes and stack sequencing passed');

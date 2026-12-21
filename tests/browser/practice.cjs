@@ -56,6 +56,21 @@ const {chromium}=require('playwright-core'),assert=require('node:assert/strict')
  assert.equal(await page.evaluate(()=>JSON.stringify(g.practice)),before);
  await page.evaluate(()=>closePanel());
  await click('vp:seat:0');assert((await page.locator('#sheet').innerText()).includes('Strategic CPU'));
+ await page.evaluate(()=>{
+   closePanel();
+   const p=g.practice,s=p.seats[0];
+   p.queue=[];p.passing=false;
+   const wall={name:'Defender',power:3,toughness:4,creature:true,op:1,cid:s.cards.length,text:'',mana:2};
+   s.cards.push(wall);s.field=[wall];
+   g.cards[++g.seq]={token:{name:'Scout',pt:'2/2'}};g.board.push(g.seq);persist();render();
+ });
+ await click('vp:seat:0');await click('vp:attack:0');
+ await page.click('[data-a^="vp:vs:0:"]');
+ assert((await page.locator('#sheet').innerText()).includes('Blocked by Defender'));
+ await page.click('[data-a^="vp:swing:0:"]');
+ assert.equal(await page.evaluate(()=>g.board.length),0);
+ await click('undo');assert.equal(await page.evaluate(()=>g.board.length),1);
+ console.log('Offline attack, automatic blocking, combat damage and undo passed');
  console.log('Offline Strategic CPU setup, opening hand, turn and reload passed');
  assert.deepEqual(errors,[]);console.log('Offline pod, scheduled encounter, response, life, reload and solo isolation passed');
  }finally{await browser.close()}

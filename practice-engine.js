@@ -150,7 +150,7 @@ const PracticeEngine=(()=>{
   function remove(i,id,zone="spent"){
     const s=g.practice.seats[i];if(!s.field.some(x=>x.cid===id))return;
     s.field=s.field.filter(c=>c.cid!==id);
-    if(s.cpu)PracticeCPU.leave(s,id,zone);else s.spent.push(id);
+    if(s.cpu)PracticeCPU.leave(s,id,zone,true);else s.spent.push(id);
     g.practice.queue=g.practice.queue.filter(e=>!e.attack||e.i!==i||e.id!==id);
   }
   function library(i){
@@ -172,7 +172,7 @@ const PracticeEngine=(()=>{
     }
     const original=field||c,uid=++g.seq;
     const pt=original.power!=null&&original.toughness!=null?original.power+'/'+original.toughness:'';
-    g.cards[uid]={foreign:{name:c.name,pt,key:c.ref||ref,type:c.type||(original.creature||c.trigger==='body'?'Creature':''),text:c.text||''},
+    g.cards[uid]={foreign:{name:c.name,pt,power:original.power,toughness:original.toughness,key:c.ref||ref,type:c.type||(original.creature||c.trigger==='body'?'Creature':''),text:c.text||''},
       owner:{i,id,field},tapped:!!field?.tapped};
     g.board.push(uid);
     if(s.cpu)PracticeCPU.refresh(s);
@@ -183,7 +183,13 @@ const PracticeEngine=(()=>{
     const item=g.cards[uid],{i,id,field}=item.owner,s=g.practice.seats[i],c=s.cards[id];
     if(to==='field'){
       s.field.push({...field||c,creature:field?.creature??(c.trigger==='body'||/Creature/.test(c.type||'')),op:i+1,born:g.turn,
-        keywords:c.text,abilityText:c.text,tapped:!!item.tapped,goaded:false});
+        keywords:c.text,abilityText:c.text,tapped:!!item.tapped,goaded:false,ready:false});
+      if(s.cpu&&s.field.at(-1).creature){
+        const delta=(item.counters?.['+1/+1']||0)-(item.counters?.['−1/−1']||0);
+        if(delta)for(const stat of ['power','toughness'])s.field.at(-1)[stat]=(+s.field.at(-1)[stat]||0)+delta;
+      }
+    }else if(s.cpu&&c.token){
+      // A token ceases to exist when it leaves the battlefield.
     }else if(s.cpu&&c.commander&&['grave','exile'].includes(to))s.command.push(id);
     else if(to==='grave')s.spent.push(id);
     else if(to==='exile')(s.exiled??=[]).push(id);
