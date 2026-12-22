@@ -109,6 +109,6 @@ Bots can respond to one another with protection and counters, up to four pending
 
 Supported plays include Reanimate, Karmic Guide, Entomb, common tutors, simple fixed-size creature token spells and some enter/death triggers. Examples include Elemental Bond and Vaultborn Tyrant. See the Practice log for applied actions. Other effects still need manual resolution. No network connection is required after the app and card data are saved.
 
-### Three horizontal lanes
+### Three lanes
 
-Open Battlefield zoom and enable Three horizontal lanes. Each row shows up to four cards. Swipe the row or use a mouse wheel to browse extras. Newly played cards come into view in their own row. Turn lanes off to restore free placement and the previous zoom. The setting is shared across virtual tables on this device.
+Open Battlefield zoom and enable Three lanes. Each row shows up to four cards. In portrait swipe sideways. Landscape uses vertical columns with adjustable density and compact controls. Tap the focus icon beside the hand to toggle focus. Swipe up or down on the hand controls to reveal or hide the hand. Newly played cards come into view in their own row. Turn lanes off to restore free placement and the previous zoom. The setting is shared across virtual tables on this device.

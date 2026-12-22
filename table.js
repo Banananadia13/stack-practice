@@ -333,13 +333,23 @@ function travel(src,dst){
   if(!src.length)return;
   dst.push(JSON.stringify(g));g=JSON.parse(src.pop());closePanel();persist();render();
 }
+const widePrefs={axis:'auto',density:2,compact:true,collapse:true,...read('widePrefs',{})};
+let wideHand=null,focusBoard=false;
+const wideTable=()=>laneMode&&window.innerWidth>window.innerHeight;
+const handView=()=>wideTable()?wideHand??(widePrefs.collapse||focusBoard?0:handMode):handMode;
+function showHand(mode){
+  if(wideTable())wideHand=mode;else handMode=mode;
+  render();
+}
 function render(){
   const prev=$('#pan');
+  if(!prev||!wideTable()){wideHand=null;focusBoard=false}
+  const handState=handView(),wide=wideTable();
   const view=prev && {x:prev.scrollLeft,y:prev.scrollTop,ids:prev.boardIds};
   document.body.className='playing';
   const old=$('.handcards')?.scrollLeft||0;
   const tile=(z,k)=>btn('zone:'+z,icon(k)+'<span>'+labels[z]+'</span><b>'+g[z].length+'</b>','tile '+z);
-  app.innerHTML=`<div class="table hand${handMode}">
+  app.innerHTML=`<div class="table hand${handState}${wide?' wideTable':''}${wide&&widePrefs.compact?' compactWide':''}${focusBoard?' boardFocus':''}">
   <div class="playarea">
     <div id="mat">
   <header class="bar">
@@ -359,14 +369,27 @@ function render(){
     <nav>${[['next','Next turn'],['draw','Draw'],['tokens','Tokens'],['more','More']].map(([k,t])=>btn(k,icon(k)+t,k==='next'?'primary':'')).join('')}</nav>
   </div>
   <footer>
-    <div class="handtools">${btn('expand',icon(handMode===2?'down':'hand')+'<b>'+g.hand.length+'</b>','flat','aria-label="Expand hand"')}${ib('hide',handMode?'down':'up',handMode?'Hide hand':'Show hand','flat')}</div>
+    <div class="handtools">${btn('expand',icon(handState===2?'down':'hand')+'<b>'+g.hand.length+'</b>','flat','aria-label="Expand hand"')}${ib('hide',handState?'down':'up',handState?'Hide hand':'Show hand','flat')}</div>
     <div class="handcards" data-zone="hand">${g.hand.map(id=>card(id,'inhand')).join('')}</div>
     <div class="tiles">${tile('library','deck')}${tile('grave','grave')}${tile('exile','exile')}${tile('command','command')}</div>
   </footer></div>`;
+  if(wide){
+    const tools=$('.handtools');
+    tools.insertAdjacentHTML('beforeend',btn('boardFocus',focusBoard?'↙':'⛶','flat focusSwitch','aria-label="'+(focusBoard?'Exit focus':'Focus battlefield')+'"'));
+    let origin;
+    const foot=$('.table footer');
+    foot.onpointerdown=e=>{if(e.isPrimary&&!e.target.closest('.card')){origin=e.clientY;e.target.setPointerCapture(e.pointerId)}};
+    foot.onpointercancel=()=>{origin=null};
+    foot.onpointerup=e=>{
+      if(origin==null)return;
+      const dy=e.clientY-origin;origin=null;
+      if(Math.abs(dy)>22)showHand(dy<0?1:0);
+    };
+  }
   const matPan=$('#pan');
   matPan.manualView=prev?.manualView;
-  matPan.lanes=laneMode;
-  matPan.offsets=prev?.rails?.map(r=>r.scrollLeft/r.pitch);
+  matPan.lanes=laneMode;matPan.wide=wide;
+  matPan.offsets=prev?.rails?.map(r=>r.offsetCards);
   matPan.freeView=prev?.lanes?prev.freeView:view;
   if(globalThis.Friends?.playing)Friends.paint();
   if(g.practice)Practice.paint();
@@ -376,7 +399,14 @@ let autoFit=read('autoFit',false),laneMode=read('laneMode',false);
 function zoomMenu(){
   resetDrag();
   modal('Battlefield zoom',`
-    <label class="check"><input id="laneMode" type="checkbox" ${laneMode?'checked':''}> Three horizontal lanes</label>
+    <label class="check"><input id="laneMode" type="checkbox" ${laneMode?'checked':''}> Three lanes</label>
+    ${laneMode?`<fieldset class="wideOptions"><legend>Landscape</legend>
+      <label>Direction<select id="laneAxis"><option value="auto">Automatic</option><option value="horizontal">Horizontal rows</option><option value="vertical">Vertical columns</option></select></label>
+      <label>Cards<select id="laneDensity"><option value="3">Small · 3 across</option><option value="2">Medium · 2 across</option><option value="1">Large · 1 across</option></select></label>
+      <label class="check"><input type="checkbox" id="compactWide" ${widePrefs.compact?'checked':''}> Compact controls</label>
+      <label class="check"><input type="checkbox" id="collapseWide" ${widePrefs.collapse?'checked':''}> Collapse hand on rotation</label>
+      ${wideTable()?btn('boardFocus',focusBoard?'Exit focus':'Focus battlefield','full'):''}
+    </fieldset>`:''}
     ${laneMode?'<small>Swipe each lane separately. Turn lanes off to restore zoom controls.</small>':`${btn('enableZoom','Enable pinch zoom','primary full')}
     <div class="line zoomLine">${ib('zoomOut','minus','Zoom out')}
       <input id="scale" aria-label="Battlefield zoom" type="range" min="5" max="200" step="1">
@@ -387,6 +417,19 @@ function zoomMenu(){
     save('laneMode',laneMode=e.target.checked);
     closePanel();render();
   };
+  if(laneMode){
+    for(const [id,key] of [['laneAxis','axis'],['laneDensity','density'],['compactWide','compact'],['collapseWide','collapse']]){
+      const input=$('#'+id);
+      if(input.tagName==='SELECT')input.value=widePrefs[key];
+      input.onchange=()=>{
+        widePrefs[key]=input.type==='checkbox'?input.checked:key==='density'?+input.value:input.value;
+        save('widePrefs',widePrefs);
+        if(key==='collapse')wideHand=null;
+        render();$('#laneDensity').disabled=widePrefs.axis==='horizontal';
+      };
+    }
+    $('#laneDensity').disabled=widePrefs.axis==='horizontal';
+  }
   if(!laneMode)$('#scale').oninput=e=>setZoom(+e.target.value/100,false);
   $('#readMode').onchange=e=>{
     magnifying=e.target.checked;
@@ -434,11 +477,13 @@ function setZoom(value,animate=true,focus=null,fit=false){
 }
 // Retain fractional card offsets through redraws and device rotation.
 function arrangeLanes(pan,surface,cards,w,h,view){
-  const offsets=pan.rails?.map(r=>r.scrollLeft/r.pitch)||pan.offsets||[];
+  const offsets=pan.rails?.map(r=>r.offsetCards)||pan.offsets||[];
   const previous=view?.ids||pan.boardIds;
   const nodes=new Map([...surface.querySelectorAll('.permanent')].map(el=>[+el.dataset.id,el]));
   surface.replaceChildren();
-  surface.className='lanes';
+  const vertical=pan.wide&&widePrefs.axis!=='horizontal',cols=vertical?widePrefs.density:4;
+  surface.className=vertical?'lanes columns':'lanes';
+  surface.style.setProperty('--across',cols);
   pan.boardIds=new Set(g.board);
   pan.zoom=size;
   pan.rails=['Creatures','Other permanents','Lands'].map((name,row)=>{
@@ -448,21 +493,37 @@ function arrangeLanes(pan,surface,cards,w,h,view){
     lane.innerHTML='<div class="laneTitle">'+name+' <span></span></div><div class="laneRail" role="region" tabindex="0" aria-label="'+name+'"></div>';
     surface.append(lane);
     const rail=lane.lastElementChild,label=lane.querySelector('span');
-    const pitch=rail.clientWidth/4;
+    const pitch=rail.clientWidth/cols;
+    const height=vertical?Math.max(46,Math.min((pitch-9)*1.4,rail.clientHeight-7)):0;
+    const stride=height+7;
+    rail.style.setProperty('--stride',stride+'px');
     rail.pitch=pitch;
     for(const c of entries){
       const slot=document.createElement('div'),el=nodes.get(c.id);
       slot.className='laneSlot';
-      const height=Math.min(rail.clientHeight-6,(pitch-8)*(c.tapped?1:1.4));
+      const height=Math.min(vertical?stride-7:rail.clientHeight-6,(pitch-8)*(c.tapped?1:1.4));
       el.style.cssText='height:'+Math.max(1,height)+'px';
       slot.append(el);rail.append(slot);
     }
     const added=previous?entries.findLastIndex(c=>!previous.has(c.id)):-1;
     let offset=offsets[row]||0;
+    if(vertical){
+      const visible=Math.max(1,Math.floor(rail.clientHeight/stride));
+      if(added>=0)offset=cols*Math.max(Math.floor(added/cols)-visible+1,Math.min(Math.floor(offset/cols),Math.floor(added/cols)));
+      rail.scrollTop=Math.floor(offset/cols)*stride;
+      rail.onscroll=()=>{
+        rail.offsetCards=Math.round(rail.scrollTop/stride)*cols;
+        const first=Math.floor((rail.scrollTop+1)/stride)*cols;
+        const last=Math.min(count,Math.ceil((rail.scrollTop+rail.clientHeight-1)/stride)*cols);
+        label.textContent=count<=visible*cols?count:(first?'↑ ':'')+(first+1)+'–'+last+' / '+count+(last<count?' ↓':'');
+      };
+      rail.onscroll();return rail;
+    }
     if(added>=0)offset=Math.max(added-3,Math.min(offset,added));
     rail.scrollLeft=offset*pitch;
     rail.onscroll=()=>{
-      const first=Math.max(0,Math.round(rail.scrollLeft/pitch));
+      rail.offsetCards=rail.scrollLeft/pitch;
+      const first=Math.max(0,Math.round(rail.offsetCards));
       label.textContent=count<=4?count:(first?'‹ ':'')+(first+1)+'–'+Math.min(count,first+4)+' of '+count+(first+4<count?' ›':'');
     };
     rail.onscroll();
@@ -528,7 +589,10 @@ function arrange(view,focus=null){
     save('panHint',true);
   }
 }
-window.addEventListener('resize',()=>arrange());
+window.addEventListener('resize',()=>{
+  const pan=$('#pan');
+  if(pan&&pan.wide!==wideTable())render();else arrange();
+});
 function inspect(id,details=false){
   const c=g.cards[id],z=Table.zone(g,id),on=z==='board',part=info(id);
   let acts='';
@@ -688,7 +752,7 @@ function doAction(button){
     case 'save':importDeck();break;
     case 'guide':modal('How to play',`<h3>Virtual Playtest</h3><p>Paste a Moxfield export or open a text file. Choose your commander and keep a hand. You handle costs and card effects.</p>
       <p>Tap your life total to track all three opponents. Use the buttons to adjust by 1 or 5, or tap a number to set it directly.</p>
-      <p><b>Tap a hand card</b> for actions, or drag it into play. Tap a permanent to turn it sideways. Hold it or right-click to inspect, attach, copy or move it.</p><p>Pinch zoom starts locked. Open the <b>magnifying glass</b> and choose <b>Enable pinch zoom</b>. Swipe to pan or pinch with two fingers. Card taps and holds pause until you tap <b>Done</b> or the magnifying glass again. Three horizontal lanes shows four cards at a time in each row. Swipe creatures, other permanents or lands independently. Auto-fit shows the entire board. Turn Auto-fit off to return to your preferred size. Reset returns to 100%. Enable <b>Tap cards to read</b> in the zoom menu for individual previews.</p>
+      <p><b>Tap a hand card</b> for actions, or drag it into play. Tap a permanent to turn it sideways. Hold it or right-click to inspect, attach, copy or move it.</p><p>Pinch zoom starts locked. Open the <b>magnifying glass</b> and choose <b>Enable pinch zoom</b>. Swipe to pan or pinch with two fingers. Card taps and holds pause until you tap <b>Done</b> or the magnifying glass again. Three horizontal lanes shows four cards at a time in each row. Swipe each row sideways. Rotate to landscape for vertical columns. Swipe up or down on the hand controls to show or hide your cards. Auto-fit shows the entire board. Turn Auto-fit off to return to your preferred size. Reset returns to 100%. Enable <b>Tap cards to read</b> in the zoom menu for individual previews.</p>
       <p>Drag a card onto a zone to move it there. Tap the hand count to expand. Creatures enter at the top, lands at the bottom and other cards in the middle. Swipe across the battlefield in any direction, even over cards.</p>
       <p>To move a permanent, pause until its border lights up, then drag. Keep holding still for card actions. With a mouse, drag directly. Tidy restores the rows and returns to the top left. Next turn untaps everything and draws unless disabled in More.</p>
       <p>Library includes search, scry, mill and reveal. Undo works until you leave the table. Games save automatically in this browser.</p>
@@ -708,8 +772,9 @@ function doAction(button){
     case 'fit':setZoom(size,true,null,!autoFit);break;
     case 'undo':travel(undo,redo);break;
     case 'redo':travel(redo,undo);break;
-    case 'hide':handMode=handMode?0:1;render();break;
-    case 'expand':handMode=handMode===2?1:2;render();break;
+    case 'boardFocus':closePanel();focusBoard=!focusBoard;wideHand=focusBoard?0:null;render();break;
+    case 'hide':showHand(handView()?0:1);break;
+    case 'expand':showHand(handView()===2?1:2);break;
     case 'life':change(()=>g.life+=id,true);break;
     case 'lifeSet':lifePanel();break;
     case 'lifeStep':setTotal(id,totalAt(id)+Number(t));break;
