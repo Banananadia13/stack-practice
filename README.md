@@ -61,7 +61,7 @@ In the installed app, choose Offline → Import & save offline and select a Stac
 
 ### Preloaded decks
 
-Omnath, Mmmmm, Mud gang and Reanimate 101 are included as public deck lists. Omnath contains 102 cards as supplied. In Offline, select Download all 4 decks to save the cards over Wi-Fi. Existing matching lists keep their games. Removing a preloaded deck hides it until you choose Download all 4 decks again. Run node tests/preloaded.cjs to check first launch and repeated downloads.
+The 11 public deck lists are preloaded with their supplied counts. Blue farm has two commanders. Matching local decks keep their IDs and games. Artwork downloads automatically while the app is open and online unless data saving is detected or automatic downloads are disabled under Offline. Use Download all 11 decks to restore removed lists and retry missing artwork.
 
 ### Multiplayer Table
 

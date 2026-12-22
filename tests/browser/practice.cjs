@@ -10,6 +10,8 @@ const {chromium}=require('playwright-core'),assert=require('node:assert/strict')
  await page.goto('http://127.0.0.1:8765/');
  await page.evaluate(()=>navigator.serviceWorker.ready.then(()=>true));
  await page.context().setOffline(true);await page.reload();
+ assert.equal(await page.evaluate(()=>decks.length),11);
+ assert.equal(await page.evaluate(()=>Table.game(decks.find(d=>d.name==='Blue farm')).command.length),2);
  const solo=await page.evaluate(()=>{start(decks[0]);return JSON.stringify(g)});
  await click('home');await click('vp:new');
  const ids=await page.evaluate(()=>decks.map(d=>d.id));

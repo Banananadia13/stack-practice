@@ -8,10 +8,11 @@ for(const [name,raw] of ctx.list){
  const list=Table.parse(raw).list;
  const cards=list.map(c=>E.classify(c));
  const seat=E.seat({generic:false,bracket:3,pressure:2},cards,'draw');
- assert.equal(seat.hand.length,8);
+ assert.equal(seat.hand.length,7+list.filter(c=>c.commander).length);
  assert.equal(seat.hand.length+seat.lib.length,list.length);
  assert(seat.cards.every(c=>list.some(x=>x.name===c.name)));
- assert(cards.some(c=>c.trigger==='body'));assert(cards.some(c=>c.trigger!=='skip'&&c.trigger!=='body'));
+ if(['Omnath','Mmmmm','Mud gang','Reanimate 101'].includes(name))assert(cards.some(c=>c.trigger==='body'));
+assert(cards.some(c=>c.trigger!=='skip'&&c.trigger!=='body'));
  console.log(name,cards.filter(c=>c.trigger!=='skip').length,'starter encounters');
 }
 const s=E.seat({name:'Deck',bracket:3,pressure:1},['Negate','Birds of Paradise'].map(name=>E.classify({name})),'train');

@@ -44,7 +44,7 @@ const missing='https://cards.scryfall.io/test/back.jpg';
 let broken=true,fetches=0;
 function testUI(){
   const app=vm.createContext({
-    localStorage:storage,location:{hash:''},navigator:{onLine:true},window:{},caches,
+    Table:require('../engine'),localStorage:storage,location:{hash:''},navigator:{onLine:true},window:{},caches,
     AbortSignal,Response,console,setTimeout,clearTimeout,
     document:{querySelector:()=>null},toast:()=>{},
     fetch:async url=>{
@@ -107,5 +107,19 @@ function testUI(){
   stores.get([...stores.keys()].find(k=>k.includes('shell'))).delete(root+'physical.html');
   await check();assert(!ready);
   connected=true;await check();assert(ready);
+  meta.clear();
+  const pack=testUI();
+  pack(load('preloaded.js')+';const sheet={open:false};function home(){};checkShell=async()=>true;');
+  await pack('loadStarterDecks(false)');
+  assert.equal(pack('decks.length'),11);
+  assert.equal(pack('decks.flatMap(d=>d.list).length'),1106);
+  pack('for(const d of decks)for(const c of d.list)data[K(c)]={type:"Artifact",faces:["https://cards.scryfall.io/test/pack-"+encodeURIComponent(K(c))+".jpg"]};save("refs",data)');
+  await pack('scanOffline()');
+  assert(pack('decks.every(d=>statusOf(d).ready)'));
+  connected=false;
+  const reboot=testUI();
+  await reboot('navigator.onLine=false;inventory()');
+  assert(reboot('decks.length===11&&decks.every(d=>statusOf(d).ready)'));
+  console.log('Default pack automatic caching and offline reboot passed');
   console.log('Offline launch, both modes, '+list.length+' cards, transfer, deduplication, partial failure, recovery and eviction checks passed.');
 })().catch(e=>{console.error(e);process.exitCode=1});
