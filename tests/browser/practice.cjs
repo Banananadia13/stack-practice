@@ -82,7 +82,7 @@ const {chromium}=require('playwright-core'),assert=require('node:assert/strict')
    render();
  });
  const snapshot=await page.evaluate(()=>JSON.stringify(g));
- await click('zoom');await page.check('#laneMode');
+ await click('zoom');await page.click('#laneMode');
  const rails=()=>page.evaluate(()=>Array.from(document.querySelectorAll('.laneRail'),r=>[r.children.length,Math.round(r.scrollWidth*4/r.clientWidth),r.scrollLeft,r.querySelector('.card').offsetWidth]));
  const layout=await rails();console.log('Portrait lanes',layout);
  assert.deepEqual(layout.map(r=>r.slice(0,2)),[[7,7],[4,4],[8,8]]);
@@ -99,7 +99,7 @@ const {chromium}=require('playwright-core'),assert=require('node:assert/strict')
  await page.setViewportSize({width:852,height:393});await page.waitForTimeout(200);
  const rotated=await rails();console.log('Landscape lanes',rotated);
  assert(rotated[2][2]>50&&rotated.every(r=>r[3]>10));
- await click('zoom');await page.uncheck('#laneMode');
+ await click('zoom');await page.click('#laneMode');
  assert.equal(await page.locator('.laneRail').count(),0);
  assert.equal(await page.evaluate(()=>JSON.stringify(g)),snapshot);
  console.log('Offline lanes, touch, rotation and restoration passed');
