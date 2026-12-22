@@ -72,6 +72,37 @@ const {chromium}=require('playwright-core'),assert=require('node:assert/strict')
  await click('undo');assert.equal(await page.evaluate(()=>g.board.length),1);
  console.log('Offline attack, automatic blocking, combat damage and undo passed');
  console.log('Offline Strategic CPU setup, opening hand, turn and reload passed');
+ await page.evaluate(()=>{
+   g.opening=false;
+   g.board=[];
+   for(const [type,count] of [['Creature',7],['Artifact',4],['Land',8]])for(let i=0;i<count;i++){
+     g.cards[++g.seq]={foreign:{type,name:type+i},tapped:i===0,xy:[1,2,1],counters:{Charge:1}};
+     g.board.push(g.seq);
+   }
+   render();
+ });
+ const snapshot=await page.evaluate(()=>JSON.stringify(g));
+ await click('zoom');await page.check('#laneMode');
+ const rails=()=>page.evaluate(()=>Array.from(document.querySelectorAll('.laneRail'),r=>[r.children.length,Math.round(r.scrollWidth*4/r.clientWidth),r.scrollLeft,r.querySelector('.card').offsetWidth]));
+ const layout=await rails();console.log('Portrait lanes',layout);
+ assert.deepEqual(layout.map(r=>r.slice(0,2)),[[7,7],[4,4],[8,8]]);
+ assert(layout.every(r=>r[3]>15));
+ const client=await page.context().newCDPSession(page);
+ const rect=await page.locator('.laneRail').last().boundingBox();
+ const touch=(type,x)=>client.send('Input.dispatchTouchEvent',{type,touchPoints:x?[{x:rect.x+x,y:rect.y+rect.height/2}]:[]});
+ await touch('touchStart',310);
+ for(let x=290;x>=60;x-=20)await touch('touchMove',x);
+ await touch('touchEnd');await page.waitForTimeout(600);
+ const moved=await rails();console.log('Swiped',moved);
+ assert(moved[2][2]>50&&moved[0][2]===0);
+ assert.equal(await page.evaluate(()=>JSON.stringify(g)),snapshot);
+ await page.setViewportSize({width:852,height:393});await page.waitForTimeout(200);
+ const rotated=await rails();console.log('Landscape lanes',rotated);
+ assert(rotated[2][2]>50&&rotated.every(r=>r[3]>10));
+ await click('zoom');await page.uncheck('#laneMode');
+ assert.equal(await page.locator('.laneRail').count(),0);
+ assert.equal(await page.evaluate(()=>JSON.stringify(g)),snapshot);
+ console.log('Offline lanes, touch, rotation and restoration passed');
  assert.deepEqual(errors,[]);console.log('Offline pod, scheduled encounter, response, life, reload and solo isolation passed');
  }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

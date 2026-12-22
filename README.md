@@ -108,3 +108,7 @@ Tap a live opponent → Attack this opponent, select one attacker and review pre
 Bots can respond to one another with protection and counters, up to four pending spells. Resolve the visible top spell first. Supported sweeps show affected cards before resolution. These include Wrath of God, Damnation, Blasphemous Act, Sunfall (incubate manually) and Ruinous Ultimatum. Stolen cards return to their owners when removed. Handled manually consumes the spell without applying automatic effects.
 
 Supported plays include Reanimate, Karmic Guide, Entomb, common tutors, simple fixed-size creature token spells and some enter/death triggers. Examples include Elemental Bond and Vaultborn Tyrant. See the Practice log for applied actions. Other effects still need manual resolution. No network connection is required after the app and card data are saved.
+
+### Three horizontal lanes
+
+Open Battlefield zoom and enable Three horizontal lanes. Each row shows up to four cards. Swipe the row or use a mouse wheel to browse extras. Newly played cards come into view in their own row. Turn lanes off to restore free placement and the previous zoom. The setting is shared across virtual tables on this device.

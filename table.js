@@ -363,22 +363,31 @@ function render(){
     <div class="handcards" data-zone="hand">${g.hand.map(id=>card(id,'inhand')).join('')}</div>
     <div class="tiles">${tile('library','deck')}${tile('grave','grave')}${tile('exile','exile')}${tile('command','command')}</div>
   </footer></div>`;
-  $('#pan').manualView=prev?.manualView;
+  const matPan=$('#pan');
+  matPan.manualView=prev?.manualView;
+  matPan.lanes=laneMode;
+  matPan.offsets=prev?.rails?.map(r=>r.scrollLeft/r.pitch);
+  matPan.freeView=prev?.lanes?prev.freeView:view;
   if(globalThis.Friends?.playing)Friends.paint();
   if(g.practice)Practice.paint();
   $('.handcards').scrollLeft=old;refreshImages();arrange(view);
 }
-let autoFit=read('autoFit',false);
+let autoFit=read('autoFit',false),laneMode=read('laneMode',false);
 function zoomMenu(){
   resetDrag();
   modal('Battlefield zoom',`
-    ${btn('enableZoom','Enable pinch zoom','primary full')}
+    <label class="check"><input id="laneMode" type="checkbox" ${laneMode?'checked':''}> Three horizontal lanes</label>
+    ${laneMode?'<small>Swipe each lane separately. Turn lanes off to restore zoom controls.</small>':`${btn('enableZoom','Enable pinch zoom','primary full')}
     <div class="line zoomLine">${ib('zoomOut','minus','Zoom out')}
       <input id="scale" aria-label="Battlefield zoom" type="range" min="5" max="200" step="1">
       ${ib('zoomIn','plus','Zoom in')}</div>
-    <div class="line zoomModes">${btn('fit','Auto-fit')}${btn('resetZoom','Reset')}<output id="percent" for="scale"></output></div>
+    <div class="line zoomModes">${btn('fit','Auto-fit')}${btn('resetZoom','Reset')}<output id="percent" for="scale"></output></div>`}
     <label class="check"><input id="readMode" type="checkbox" ${magnifying?'checked':''}> Tap cards to read</label>`,'zoomMenu');
-  $('#scale').oninput=e=>setZoom(+e.target.value/100,false);
+  $('#laneMode').onchange=e=>{
+    save('laneMode',laneMode=e.target.checked);
+    closePanel();render();
+  };
+  if(!laneMode)$('#scale').oninput=e=>setZoom(+e.target.value/100,false);
   $('#readMode').onchange=e=>{
     magnifying=e.target.checked;
     $('.magnifier').setAttribute('aria-pressed',String(magnifying));
@@ -423,6 +432,49 @@ function setZoom(value,animate=true,focus=null,fit=false){
     });
   }
 }
+// Retain fractional card offsets through redraws and device rotation.
+function arrangeLanes(pan,surface,cards,w,h,view){
+  const offsets=pan.rails?.map(r=>r.scrollLeft/r.pitch)||pan.offsets||[];
+  const previous=view?.ids||pan.boardIds;
+  const nodes=new Map([...surface.querySelectorAll('.permanent')].map(el=>[+el.dataset.id,el]));
+  surface.replaceChildren();
+  surface.className='lanes';
+  pan.boardIds=new Set(g.board);
+  pan.zoom=size;
+  pan.rails=['Creatures','Other permanents','Lands'].map((name,row)=>{
+    const entries=cards.filter(c=>c.row===row),count=entries.length;
+    const lane=document.createElement('div');
+    lane.className='battleLane';
+    lane.innerHTML='<div class="laneTitle">'+name+' <span></span></div><div class="laneRail" role="region" tabindex="0" aria-label="'+name+'"></div>';
+    surface.append(lane);
+    const rail=lane.lastElementChild,label=lane.querySelector('span');
+    const pitch=rail.clientWidth/4;
+    rail.pitch=pitch;
+    for(const c of entries){
+      const slot=document.createElement('div'),el=nodes.get(c.id);
+      slot.className='laneSlot';
+      const height=Math.min(rail.clientHeight-6,(pitch-8)*(c.tapped?1:1.4));
+      el.style.cssText='height:'+Math.max(1,height)+'px';
+      slot.append(el);rail.append(slot);
+    }
+    const added=previous?entries.findLastIndex(c=>!previous.has(c.id)):-1;
+    let offset=offsets[row]||0;
+    if(added>=0)offset=Math.max(added-3,Math.min(offset,added));
+    rail.scrollLeft=offset*pitch;
+    rail.onscroll=()=>{
+      const first=Math.max(0,Math.round(rail.scrollLeft/pitch));
+      label.textContent=count<=4?count:(first?'‹ ':'')+(first+1)+'–'+Math.min(count,first+4)+' of '+count+(first+4<count?' ›':'');
+    };
+    rail.onscroll();
+    rail.onwheel=e=>{
+      if(!e.ctrlKey&&count>4&&Math.abs(e.deltaY)>Math.abs(e.deltaX)){
+        e.preventDefault();rail.scrollLeft+=e.deltaY;
+      }
+    };
+    return rail;
+  });
+  syncZoom();
+}
 function arrange(view,focus=null){
   const pan=$('#pan');if(!pan)return;
   const surface=$('#surface'),bar=$('#mat .bar');
@@ -436,6 +488,8 @@ function arrange(view,focus=null){
     const c=g.cards[id];
     return {id,xy:c.xy,tapped:c.tapped,row:Table.rowFor(c,entry(id),info(id).type)};
   });
+  if(pan.lanes)return arrangeLanes(pan,surface,cards,w,h,view);
+  if(pan.offsets&&pan.freeView)view=pan.freeView;
   const anchor=focus||(pan.board&&!view&&anchorAt(pan,w/2,h/2));
   const board=(autoFit?Table.fit:Table.layout)(cards,w,h,size);
   const {positions,scale,width,height,step}=board;
@@ -634,7 +688,7 @@ function doAction(button){
     case 'save':importDeck();break;
     case 'guide':modal('How to play',`<h3>Virtual Playtest</h3><p>Paste a Moxfield export or open a text file. Choose your commander and keep a hand. You handle costs and card effects.</p>
       <p>Tap your life total to track all three opponents. Use the buttons to adjust by 1 or 5, or tap a number to set it directly.</p>
-      <p><b>Tap a hand card</b> for actions, or drag it into play. Tap a permanent to turn it sideways. Hold it or right-click to inspect, attach, copy or move it.</p><p>Pinch zoom starts locked. Open the <b>magnifying glass</b> and choose <b>Enable pinch zoom</b>. Swipe to pan or pinch with two fingers. Card taps and holds pause until you tap <b>Done</b> or the magnifying glass again. Auto-fit shows the entire board. Turn Auto-fit off to return to your preferred size. Reset returns to 100%. Enable <b>Tap cards to read</b> in the zoom menu for individual previews.</p>
+      <p><b>Tap a hand card</b> for actions, or drag it into play. Tap a permanent to turn it sideways. Hold it or right-click to inspect, attach, copy or move it.</p><p>Pinch zoom starts locked. Open the <b>magnifying glass</b> and choose <b>Enable pinch zoom</b>. Swipe to pan or pinch with two fingers. Card taps and holds pause until you tap <b>Done</b> or the magnifying glass again. Three horizontal lanes shows four cards at a time in each row. Swipe creatures, other permanents or lands independently. Auto-fit shows the entire board. Turn Auto-fit off to return to your preferred size. Reset returns to 100%. Enable <b>Tap cards to read</b> in the zoom menu for individual previews.</p>
       <p>Drag a card onto a zone to move it there. Tap the hand count to expand. Creatures enter at the top, lands at the bottom and other cards in the middle. Swipe across the battlefield in any direction, even over cards.</p>
       <p>To move a permanent, pause until its border lights up, then drag. Keep holding still for card actions. With a mouse, drag directly. Tidy restores the rows and returns to the top left. Next turn untaps everything and draws unless disabled in More.</p>
       <p>Library includes search, scry, mill and reveal. Undo works until you leave the table. Games save automatically in this browser.</p>
@@ -841,14 +895,16 @@ app.onpointerdown=e=>{
   blockClick=0;
   const pan=e.target.closest('#pan');
   if(!pan && (magnifying||!el))return;
+  const rail=pan?.lanes&&e.target.closest('.laneRail');
+  if(pan?.lanes&&!rail)return;
   const navigating=pan&&zoomMode;
   resetDrag();
   const id=el ? +el.dataset.id : null;
-  drag={id,el:el||pan,x:e.clientX,y:e.clientY,hand:g.hand.includes(id),pan,
-    left:pan?.scrollLeft,top:pan?.scrollTop,move:!navigating&&e.pointerType==='mouse'&&!magnifying&&!!el};
+  drag={id,el:el||pan,x:e.clientX,y:e.clientY,hand:g.hand.includes(id),pan:rail||pan,rail,
+    left:(rail||pan)?.scrollLeft,top:pan?.scrollTop,move:!rail&&!navigating&&e.pointerType==='mouse'&&!magnifying&&!!el};
   drag.el.setPointerCapture(e.pointerId);
   if(!el||navigating)return;
-  if(pan&&!magnifying&&!drag.move)drag.arm=setTimeout(()=>{
+  if(pan&&!rail&&!magnifying&&!drag.move)drag.arm=setTimeout(()=>{
     drag.move=true;el.classList.add('lift');
   },380);
   drag.timer=setTimeout(()=>{
@@ -866,6 +922,7 @@ app.onpointermove=e=>{
       return;
     }
     clearTimeout(d.arm);clearTimeout(d.timer);d.panning=true;
+    if(d.rail&&e.pointerType==='touch')return;
     d.pan.scrollLeft=d.left-dx;d.pan.scrollTop=d.top-dy;
     return;
   }
