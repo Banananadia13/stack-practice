@@ -60,7 +60,8 @@ window.Practice=(()=>{
   }
   function support(c){
     const label=PracticeRules.status(c);
-    const actions=c.rules?.ops.map(x=>x.op+(x.n?' × '+x.n:'')).join(', ');
+    const describe=ops=>ops.map(x=>x.op+(x.n?' × '+x.n:'')).join(', ');
+    const actions=c.rules?[describe(c.rules.ops),...c.rules.hooks.map(h=>h.on+' → '+describe(h.ops))].filter(Boolean).join(' / '):'';
     return '<small>'+esc(label)+(actions?' · '+esc(actions):'')+'</small>';
   }
   function review(i){

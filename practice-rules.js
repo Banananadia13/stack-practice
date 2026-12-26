@@ -36,6 +36,28 @@ const PracticeRules=(()=>{
     const ops=t.split(/\.\s+|, then | and (?=you gain |you lose |you draw )/i).map(clause);
     if(ops.every(Boolean)&&ops.filter(x=>x.target&&!['self','all'].includes(x.target)).length<=1)return ops;
   }
+  function hook(line,c){
+    const comma=line.lastIndexOf(', ');
+    if(comma<0)return;
+    // Try each comma to allow a printed name or a two-part effect.
+    for(let k=line.indexOf(', ');k>=0;k=line.indexOf(', ',k+2)){
+      const first=line.slice(0,k).replace(/^Landfall — /,'').replace(/ the battlefield/g,'');
+      const ops=parse(line.slice(k+2),c.name);
+      if(!ops||ops.some(a=>a.op==='borrow'||a.target==='self'&&!c.creature))continue;
+      const self=first.replace(/^(When|Whenever) /,'').match(/^(.+) (enters|dies|attacks|deals combat damage to a player)$/i);
+      if(self&&[c.name,c.name.split(',')[0],'this creature','this artifact','this enchantment','this land','this permanent'].includes(self[1])){
+        return {on:({enters:'enter',dies:'dies',attacks:'attack','deals combat damage to a player':'hit'})[self[2]],self:true,ops};
+      }
+      const time=first.match(/^At the beginning of your (upkeep|end step)$/i);
+      if(time)return {on:time[1],ops};
+      const permanent=first.match(/^Whenever (a|an|another) (nontoken |token )?(creature|artifact|land|enchantment|permanent)( you control)? (enters under your control|dies)$/i);
+      if(permanent&&(permanent[5]!=='dies'||permanent[4]))return {on:permanent[5]==='dies'?'dies':'enter',type:permanent[3],other:permanent[1]==='another',only:permanent[2]?.trim(),ops};
+      const spell=first.match(/^Whenever you cast (?:a|an) (?:(artifact|creature|noncreature|enchantment|instant or sorcery) )?spell$/i);
+      if(spell)return {on:'cast',type:spell[1],ops};
+      const event={'Whenever you draw a card':'draw','Whenever you discard a card':'discard','Whenever you gain life':'gain','Whenever you sacrifice a permanent':'sacrifice','Whenever you sacrifice an artifact':'sacrificeArtifact','Whenever a creature you control deals combat damage to a player':'hit'};
+      if(Object.hasOwn(event,first))return {on:event[first],ops};
+    }
+  }
   function compile(c,r){
     const lines=(r.text||'').split('\n').map(x=>x.trim()).filter(Boolean);
     const profile={ops:[],hooks:[],actions:[],static:[],manual:[]};
@@ -46,6 +68,8 @@ const PracticeRules=(()=>{
     }else for(const line of lines){
       if(/^(?:flying|vigilance|reach|lifelink|haste|trample|menace|deathtouch|defender|indestructible|double strike|first strike|hexproof|shroud)(?:, (?:flying|vigilance|reach|lifelink|haste|trample|menace|deathtouch|defender|indestructible|double strike|first strike|hexproof|shroud))*$/i.test(line))continue;
       if(c.yield&&/^\{T\}: Add (?:\{[WUBRGC]\})+\.$/.test(line))continue;
+      const event=hook(line,c);
+      if(event){profile.hooks.push(event);continue}
       profile.manual.push(line);
     }
     return profile;

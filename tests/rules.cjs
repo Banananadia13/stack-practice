@@ -53,3 +53,22 @@ assert(!R.parse('If you control an Island, draw three cards.'));
  const s=seat([spell('Draw two cards.'),land,land]);start(s);s.lib=[1,2];cast(s,0,'counter');assert.equal(s.lib.length,2);
 }
 console.log('Offline support levels, ordered spell effects, counters, drain, resources and temporary control passed');
+{
+ const s=seat([card('Growth','Landfall — Whenever a land enters under your control, create a 1/1 green Plant creature token.','Enchantment'),
+  body('Watcher','Whenever another creature enters under your control, you gain 1 life.'),land,
+  body('Scout','When this creature enters, scry 1.\nWhen this creature dies, draw a card.'),land,land]);
+ start(s);s.lib=[4,5];cast(s,0);cast(s,1);cast(s,2);assert.equal(ctx.g.opponents[0],41);
+ assert.equal(s.field.filter(x=>x.token).length,1);cast(s,3);assert.equal(ctx.g.opponents[0],42);
+ E.remove(0,3);assert.equal(s.hand.length,1);
+}
+{
+ const s=seat([card('Study','Whenever you cast a noncreature spell, draw a card.','Enchantment'),
+ card('Drain','Whenever you draw a card, each opponent loses 1 life.','Enchantment'),land,spell('You gain 3 life.')]);
+ const p=start(s);s.lib=[2];cast(s,0);cast(s,1);p.queue=[{i:0,id:3,paid:[]}];E.resolve('counter');
+ assert.equal(ctx.g.life,39);assert.equal(ctx.g.opponents[0],40);assert.equal(s.hand.length,1);
+}
+{
+ const s=seat([body('Loop','Whenever you gain life, you gain 1 life.'),spell('You gain 1 life.')]);
+ const p=start(s);cast(s,0);cast(s,1);assert(p.log.some(x=>x.includes('limit reached')));
+}
+console.log('Landfall, nested triggers, death, cast, counter, draw and trigger limits passed');

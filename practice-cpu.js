@@ -57,6 +57,35 @@ const PracticeCPU=(()=>{
     }
     refresh(s);
   }
+  // Snapshot eligible triggers before resolution. A cascade shares one
+  // finite budget. No stack frame or transient target survives a save.
+  let cascade=null;
+  function emit(s,on,subject){
+    const root=!cascade;
+    if(root)cascade={left:48,depth:0,warned:false};
+    try{
+      const sources=s.field.slice();
+      if(on==='dies'&&subject&&!sources.some(x=>x.cid===subject.cid))sources.push(subject);
+      const pending=[];
+      for(const src of sources)for(const h of src.rules?.hooks||[]){
+        if(h.on!==on||h.self&&src.cid!==subject?.cid||h.other&&src.cid===subject?.cid)continue;
+        if(h.only&&!!subject?.token!==(h.only==='token'))continue;
+        if(h.type&&h.type!=='permanent'){
+          const type=(subject?.type||'').toLowerCase();
+          if(h.type==='noncreature'?subject.creature:h.type==='instant or sorcery'?!/instant|sorcery/.test(type):!type.includes(h.type))continue;
+        }
+        pending.push([src,h]);
+      }
+      for(const [src,h] of pending){
+        if(cascade.left--<=0||cascade.depth>=12){
+          if(!cascade.warned)log('Trigger limit reached · finish remaining effects manually');
+          cascade.warned=true;break;
+        }
+        cascade.depth++;
+        try{execute(s,h.ops,src)}finally{cascade.depth--}
+      }
+    }finally{if(root)cascade=null}
+  }
   function execute(s,ops,src,aim=prepare(s,ops)){
     const i=pod().seats.indexOf(s);
     if(!aim){log(src.name+' · no legal target');return}
@@ -75,7 +104,7 @@ const PracticeCPU=(()=>{
           s.lib.unshift(...top.filter(rank));
           (a.op==='scry'?s.lib:s.spent).push(...top.filter(id=>!rank(id)));break;
         }
-        case 'gain':case 'lose':adjust(i+1,a.op==='gain'?n:-n);break;
+        case 'gain':case 'lose':adjust(i+1,a.op==='gain'?n:-n);if(a.op==='gain')emit(s,'gain',src);break;
         case 'burn':adjust(aim.who,-n);break;
         case 'drain':case 'burnAll':for(const b of rivals(i))adjust(b.k,-n);break;
         case 'treasure':for(let j=0;j<n;j++)treasure(s);break;
@@ -232,6 +261,9 @@ const PracticeCPU=(()=>{
     const p=pod(),s=p.seats[i],b=p.seats[j];
     const adjust=(k,n)=>{if(k<0)g.life+=n;else g.opponents[k]+=n};
     adjust(i,f.gain);adjust(j,f.heal-f.loss);
+    if(s&&f.loss)emit(s,'hit',a);
+    if(s&&f.gain)emit(s,'gain',a);
+    if(b&&f.heal)emit(b,'gain');
     if(a.commander){
       if(s){
         const dealt=(s.dealt??={})[a.cid]??={};
@@ -284,6 +316,7 @@ const PracticeCPU=(()=>{
         }
       }
     }
+    emit(s,kind,c);
     if(c.token)return;
     if(kind==='enter'&&c.name==='Karmic Guide'){
       const x=s.spent.map(id=>s.cards[id]).filter(x=>x.creature).sort((a,b)=>value(b)-value(a))[0];
@@ -294,6 +327,7 @@ const PracticeCPU=(()=>{
       const other=b&&pod().seats[b.k-1];
       if(other?.spent.length){(other.exiled??=[]).push(...other.spent.splice(0));log('Bojuka Bog exiles '+other.name+' graveyard')}
     }
+    if(c.rules?.hooks.length)return;
     for(const line of (c.text||'').split('\n')){
       const m=line.match(/^When (.+?) (enters(?: the battlefield)?|dies), (.+)$/i);
       if(m&&[c.name,c.name.split(',')[0],'this creature','this artifact','this enchantment'].includes(m[1])&&m[2].startsWith(kind))simple(s,m[3]);
@@ -454,7 +488,7 @@ const PracticeCPU=(()=>{
     return assign(pips,s.float);
   }
   function draw(s){
-    if(s.lib.length)s.hand.push(s.lib.shift());
+    if(s.lib.length){s.hand.push(s.lib.shift());emit(s,'draw',s.cards[s.hand.at(-1)])}
     else {g.opponents[pod().seats.indexOf(s)]=0;log(s.name+' draws from an empty library and loses')}
   }
   function place(s,c,tapped=false){
@@ -697,7 +731,8 @@ const PracticeCPU=(()=>{
     s.hand.splice(s.hand.indexOf(land.cid),1);place(s,land);log(s.name+' plays '+land.name);
   }
   function timed(s,step){
-    for(const c of s.field.slice())for(const line of (c.text||'').split('\n')){
+    emit(s,step);
+    for(const c of s.field.slice().filter(x=>!x.rules?.hooks.length))for(const line of (c.text||'').split('\n')){
       const match=line.match(/^At the beginning of your (upkeep|end step), (.+)$/i);
       if(match&&match[1].toLowerCase()===step&&simple(s,match[2]))log(s.name+' · '+step+' · '+c.name);
     }
@@ -705,7 +740,8 @@ const PracticeCPU=(()=>{
   function cleanup(s){
     returnLoans(s);
     if(s.field.some(x=>/you have no maximum hand size/i.test(x.text)||['Reliquary Tower','Thought Vessel'].includes(x.name)))return;
-    while(s.hand.length>7)discardOne(s);
+    let budget=64;while(s.hand.length>7&&budget-->0)discardOne(s);
+    if(s.hand.length>7)log('Cleanup limit reached · resolve remaining discards manually');
   }
   function discardOne(s){
       const lands=s.hand.filter(id=>s.cards[id].land).length;
@@ -714,7 +750,7 @@ const PracticeCPU=(()=>{
         (x.roles.some(r=>s.strategy.includes(r))?20:0)-(x.mana>s.mana+3?12:0);
       const id=s.hand.reduce((a,b)=>keep(s.cards[a])<=keep(s.cards[b])?a:b);
       s.hand.splice(s.hand.indexOf(id),1);s.spent.push(id);
-      log(s.name+' discards '+s.cards[id].name);
+      log(s.name+' discards '+s.cards[id].name);emit(s,'discard',s.cards[id]);
   }
   // Only these two equipment profiles are automated. Do not interpret other
   // equipment text as an equip cost or as granted keywords.
@@ -827,7 +863,7 @@ const PracticeCPU=(()=>{
     if(!choice)return;
     const {a:c,b}=choice;
     s.attacked.push(c.cid);if(!has(c,'vigilance'))c.tapped=true;
-    refresh(s);pod().queue.push({i,id:c.cid,attack:true,defender:b.k});
+    refresh(s);pod().queue.push({i,id:c.cid,attack:true,defender:b.k});emit(s,'attack',c);
     log(s.name+' attacks '+(b.k?'P'+(b.k+1):'you')+' with '+c.name);
     return true;
   }
@@ -876,7 +912,12 @@ const PracticeCPU=(()=>{
   }
   function resolve(outcome){
     const p=pod(),e=p.queue.shift(),s=p.seats[e.i],c=s.cards[e.id];
-    if(outcome!=='skip'&&e.paid)s.field=s.field.filter(x=>!x.treasure||!e.paid.includes(x.cid));
+    if(outcome!=='skip'&&e.paid){
+      const spent=s.field.filter(x=>x.treasure&&e.paid.includes(x.cid));
+      s.field=s.field.filter(x=>!spent.includes(x));
+      for(const x of spent){emit(s,'sacrifice',x);emit(s,'sacrificeArtifact',x)}
+      if(!e.equip&&!e.activate)emit(s,'cast',c);
+    }
     if(e.equip){
       const item=s.field.find(x=>x.cid===e.id),target=s.field.find(x=>x.cid===e.uid);
       if(outcome==='skip'){
