@@ -79,16 +79,67 @@ const PracticeRules=(()=>{
     if(!tap&&!sac||sac&&ops.some(a=>a.target==='self'))return;
     return {tap,sac,mana,life,pips,ops,line};
   }
+  function continuous(line){
+    let m=line.match(/^(Other )?(artifact |token )?creatures you control get \+(\d+)\/\+(\d+)(?: and have (trample|haste|flying|vigilance|lifelink|indestructible|menace|hexproof))?\.$/i);
+    if(m)return {kind:'boost',other:!!m[1],type:m[2]?.trim().toLowerCase(),power:+m[3],toughness:+m[4],word:m[5],line};
+    m=line.match(/^(Other )?(artifact |token )?creatures you control have (trample|haste|flying|vigilance|lifelink|indestructible|menace|hexproof|deathtouch|double strike|first strike|reach)\.$/i);
+    if(m)return {kind:'boost',other:!!m[1],type:m[2]?.trim().toLowerCase(),power:0,toughness:0,word:m[3],line};
+    m=line.match(/^(?:(Artifact|Creature|Enchantment|Instant and sorcery|Noncreature|Colorless) )?spells you cast cost \{(\d+)\} less to cast\.$/i);
+    if(m)return {kind:'reduce',type:m[1]?.toLowerCase(),n:+m[2],line};
+    if(/^You have no maximum hand size\.$/i.test(line))return {kind:'unlimited',line};
+    if(/^Each player can['’]t cast more than one (noncreature )?spell each turn\.$/i.test(line))return {kind:'limit',noncreature:/noncreature/.test(line),line};
+  }
+  function discount(c,field){
+    if(!c.type)return 0; // An activation is not a spell.
+    let n=0;
+    for(const x of field)for(const a of x.rules?.static||[]){
+      if(a.kind!=='reduce')continue;
+      const matches={'noncreature':!c.creature,'colorless':c.colourless,'instant and sorcery':/Instant|Sorcery/.test(c.type)};
+      if(!a.type||(Object.hasOwn(matches,a.type)?matches[a.type]:c.type.toLowerCase().includes(a.type)))n+=a.n;
+    }
+    return n;
+  }
+  function strip(x){
+    if(!x.bonus)return;
+    x.power-=x.bonus.power;x.toughness-=x.bonus.toughness;delete x.bonus;
+    x.keywords=x.baseWords??x.text;
+  }
+  // Remove only the previous continuous contribution. Explicit stat edits and
+  // counters stay intact as sources enter, leave, or change controllers.
+  function update(field){
+    const boosts=[];
+    for(const src of field)for(const a of src.rules?.static||[])if(a.kind==='boost')boosts.push({src,a});
+    for(const x of field){
+      if(!x.creature)continue;
+      strip(x);
+      const words=[x.baseWords??x.text,x.granted,x.borrowed?'Haste':''];
+      let power=0,toughness=0;
+      for(const {src,a} of boosts){
+        if(src===x&&a.other||a.type==='artifact'&&!/Artifact/.test(x.type)||a.type==='token'&&!x.token)continue;
+        power+=a.power;toughness+=a.toughness;if(a.word)words.push(a.word);
+      }
+      if(power||toughness){
+        x.bonus={power,toughness};x.power=(+x.power||0)+power;x.toughness=(+x.toughness||0)+toughness;
+      }
+      x.keywords=words.filter(Boolean).join(', ');
+    }
+  }
   function compile(c,r){
     const lines=(r.text||'').split('\n').map(x=>x.trim()).filter(Boolean);
     const profile={ops:[],hooks:[],actions:[],static:[],manual:[]};
     if(!c.perm){
-      const ops=parse(r.text,c.name);
+      // Optional graveyard casting is outside the primary spell. Keep
+      // that line visible as manual while executing the front effect once.
+      const extra=lines.filter(line=>/^Flashback\b/i.test(line));
+      const ops=parse(extra.length?lines.filter(line=>!extra.includes(line)).join(' '):r.text,c.name);
+      if(ops)profile.manual.push(...extra);
       if(ops&&!ops.some(x=>x.target==='self'))profile.ops=ops;
       else profile.manual=lines;
     }else for(const line of lines){
       if(/^(?:flying|vigilance|reach|lifelink|haste|trample|menace|deathtouch|defender|indestructible|double strike|first strike|hexproof|shroud)(?:, (?:flying|vigilance|reach|lifelink|haste|trample|menace|deathtouch|defender|indestructible|double strike|first strike|hexproof|shroud))*$/i.test(line))continue;
       if(c.yield&&/^\{T\}: Add (?:\{[WUBRGC]\})+\.$/.test(line))continue;
+      const modifier=continuous(line);
+      if(modifier){profile.static.push(modifier);continue}
       const action=activation(line,c);
       if(action){profile.actions.push(action);continue}
       const event=hook(line,c);
@@ -103,10 +154,12 @@ const PracticeRules=(()=>{
     const p=c.rules;
     if(!p)return labels[2];
     if(c.trigger==='skip')return labels[3];
-    if(!p.manual.length&&!p.complex&&(c.perm||p.ops.length)&&!p.ops.some(x=>x.op==='borrow'))return labels[0];
+    if(c.overridden||p.complex||p.static.some(x=>x.kind==='limit')||p.ops.some(x=>x.op==='burn'&&/any target/i.test(c.text)))return labels[1];
+    if(!p.manual.length&&(c.perm||p.ops.length)&&!p.ops.some(x=>x.op==='borrow'))return labels[0];
+    if(['Lightning Greaves','Swiftfoot Boots','Elemental Bond',"Garruk's Uprising",'Tribute to the World Tree','Bojuka Bog'].includes(c.name))return labels[1];
     if(p.ops.length||p.actions.length||p.hooks.length||p.static.length||c.creature||c.yield||
       ['wipe','tokens','revive','tutor','ramp','draw','spell','noncreature','eis','answer','engine','artifact','permanent','creature'].includes(c.trigger))return labels[1];
     return labels[2];
   }
-  return {parse,compile,status,labels};
+  return {parse,compile,status,labels,strip,update,discount};
 })();

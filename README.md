@@ -120,3 +120,13 @@ Unattached Lightning Greaves and Swiftfoot Boots can grant haste to a new attack
 ### Three lanes
 
 Open Battlefield zoom and enable Three lanes. Each row shows up to four cards. In portrait swipe sideways. Landscape uses vertical columns with adjustable density and compact controls. Tap the focus icon beside the hand to toggle focus. Swipe up or down on the hand controls to reveal or hide the hand. Newly played cards come into view in their own row. Turn lanes off to restore free placement and the previous zoom. The setting is shared across virtual tables on this device.
+
+### Card understanding and rules (v27–30, roadmap stage 3)
+
+Start a new Strategic CPU practice game to compile the saved rules text. Earlier games keep their original profiles. Review → CPU support by card lists five support levels, with individual actions shown on card rows. Missing data needs an online update. Unsupported cards are skipped. Manual and partial cards may need table corrections. Full automation covers the recognised text within the simulator's timing and targeting model.
+
+The local interpreter handles fixed draws, discards, scry, surveil, mill, life, player damage, Treasure, creature tokens, counters, basic land searches, graveyard returns and a restricted temporary control effect between CPUs. Existing tutors, reanimation, counters, protection and removal still run. Some removal spells now grant replacement tokens or life automatically on CPU targets. The human manages removal of their own cards. Temporary control covers eligible non-token, noncommander CPU creatures until cleanup.
+
+Recognised triggers run automatically and appear in Recent actions. They use simplified timing, including cast triggers at confirmation, and have a cascade limit. Activated abilities are proposed in main phases, once per source per turn, with a maximum of twelve proposals per CPU turn. Resolve applies the effect, Countered spends costs, Not applicable refunds them. Supported static modifiers recalculate stats and keywords and reduce generic costs. Limits on spells apply to CPU seats and display a reminder for the human.
+
+This is a bounded rules subset. Complex conditions, optional costs, targets outside supported zones, simultaneous choices, arbitrary replacement effects and full priority remain manual. Run node tests/rules.cjs for focused offline scenarios.

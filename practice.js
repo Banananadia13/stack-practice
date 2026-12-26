@@ -60,8 +60,9 @@ window.Practice=(()=>{
   }
   function support(c){
     const label=PracticeRules.status(c);
-    const describe=ops=>ops.map(x=>x.op+(x.n?' × '+x.n:'')).join(', ');
-    const actions=c.rules?[describe(c.rules.ops),...c.rules.hooks.map(h=>h.on+' → '+describe(h.ops)),...c.rules.actions.map(a=>'activate → '+describe(a.ops))].filter(Boolean).join(' / '):'';
+    const names={grow:'+1/+1 counters',burn:'damage to a player',burnAll:'damage to each opponent',drain:'life lost by each opponent',recover:'graveyard to hand',borrow:'borrow a CPU creature',basic:'find a basic land',gain:'life gained',lose:'life lost',treasure:'Treasure',mana:'colourless mana'};
+    const describe=ops=>ops.map(x=>(names[x.op]||x.op)+(x.n?' × '+x.n:'')).join(', ');
+    const actions=c.rules?[describe(c.rules.ops),...c.rules.hooks.map(h=>h.on+' → '+describe(h.ops)),...c.rules.actions.map(a=>'activate → '+describe(a.ops)),...c.rules.static.map(a=>a.line)].filter(Boolean).join(' / '):'';
     return '<small>'+esc(label)+(actions?' · '+esc(actions):'')+'</small>';
   }
   function review(i){
@@ -119,7 +120,9 @@ window.Practice=(()=>{
   }
   function hub(){
     const p=game();
+    const limits=p.cfg.cpu?p.seats.flatMap((s,i)=>E.live(i)?s.field.flatMap(c=>(c.rules?.static||[]).filter(a=>a.kind==='limit').map(a=>c.name+' · '+a.line)):[]):[];
     page('Practice · Turn '+g.turn,`
+      ${limits.map(l=>'<p>'+esc(l)+' Apply this restriction to your own plays.</p>').join('')}
       ${p.queue.length?act('event','Pending · '+esc(current().name),'vpAlert full'):''}
       ${p.seats.map((s,i)=>act('seat:'+i,tag(i)+' · '+esc(s.name)+' · '+g.opponents[i]+' life · '+s.field.length+' in play','full')).join('')}
       <div class="grid">${btn('lifeSet','Life totals')}${act('plans','Plan encounter')}</div>
@@ -162,7 +165,11 @@ window.Practice=(()=>{
       <div class="grid">${act('library:'+i,'Library · '+E.library(i).length)}${act('grave:'+i,'Graveyard · '+s.spent.length)}</div>
       ${s.field.map(c=>`<article><strong>${esc(c.name)} ${c.creature?esc((c.power??'?')+'/'+(c.toughness??'?')):''}</strong>
       <small>${c.creature?[c.tapped?'Tapped':'Untapped',c.goaded?'Goaded':s.cpu?'Creature':c.blockerOnly?'Blocker':'Attacker'].join(' · '):s.cpu?esc(c.type||c.kind)+(c.tapped?' · Tapped':' · Untapped'):'Ongoing effect'}</small>
+      ${s.cpu&&c.plus?'<small>+1/+1 counters × '+c.plus+'</small>':''}
+      ${s.cpu&&c.bonus?'<small>Ongoing boost +'+c.bonus.power+'/+'+c.bonus.toughness+'</small>':''}
+      ${s.cpu&&c.rules?.static.length?'<small>Ongoing · '+esc(c.rules.static.map(a=>a.line).join(' '))+'</small>':''}
       ${c.granted?'<small>Equipped · '+esc(c.granted)+'</small>':''}
+      ${s.cpu&&c.rules&&(c.rules.actions.length||c.rules.hooks.length)?support(c):''}
       <p class="rules">${esc(c.text)}</p><div class="line">${c.creature?act('goad:'+i+':'+c.cid,c.goaded?'Ungoad':'Goad')+act('stats:'+i+':'+c.cid,'Edit P/T'):''}
       ${c.borrowed?'Borrowed until cleanup':act('take:'+i+':'+c.cid+':field','Steal','primary')}${act('remove:'+i+':'+c.cid,'Remove','danger')}</div></article>`).join('')||'<p>Nothing in play yet.</p>'}
       <details><summary>Exiled · ${s.exiled?.length||0}</summary>${(s.exiled||[]).map(n=>'<p>'+esc(s.cards[n].name)+'</p>').join('')}</details>`);
@@ -215,8 +222,9 @@ window.Practice=(()=>{
     if(role==='revive')return p.seats[e.i].spent.includes(e.aim?.uid)?'Resolve returns the selected creature to the CPU battlefield.':'Target has left the graveyard.';
     if(role==='tutor')return 'The CPU searches and shuffles its library on resolution.';
     if(role==='tokens')return 'Resolve creates the tokens.';
+    if(c.perm&&c.rules?.hooks.length)return 'Resolve places this card and runs its listed triggers automatically. Apply remaining text manually.';
     if(c.trigger==='rules')return 'Resolve applies the listed effects automatically. Choose Handled manually if you already applied them.';
-    if(e.aim?.who)return 'Resolve removes the targeted CPU permanent. Apply other effects manually.';
+    if(e.aim?.who)return 'Resolve removes the targeted CPU permanent.'+(['Swords to Plowshares',"Nature's Claim",'Beast Within','Generous Gift','Pongify','Rapid Hybridization'].includes(c.name)?' Life gain or replacement tokens apply automatically.':' Apply other effects manually.');
     if(c.trigger==='wipe')return 'Apply this wipe manually to all affected boards.';
     return 'Manage your own board and any additional effects manually.';
   }

@@ -88,3 +88,34 @@ for(const outcome of ['resolve','skip','counter']){
  assert(p.queue[0].activate);E.remove(0,0);E.resolve('resolve');assert.equal(s.hand.length,1);
 }
 console.log('Activated costs, summoning sickness, offline resume, removal, counter and refund passed');
+{
+ const s=seat([body('Captain','Other creatures you control get +1/+1 and have flying.'),body(),spell('Put a +1/+1 counter on target creature.')]);
+ start(s);cast(s,0);cast(s,1);cast(s,2,'resolve',{uid:1});
+ C.refresh(s);C.refresh(s);assert.equal(s.field[0].power,2);assert(!s.field[0].keywords.includes('flying'));
+ assert.equal(s.field[1].power,4);assert(s.field[1].keywords.includes('flying'));
+ ctx.g=JSON.parse(JSON.stringify(ctx.g));E.remove(0,0);
+ const x=ctx.g.practice.seats[0].field[0];assert.equal(x.power,3);assert.equal(x.plus,1);assert(!x.keywords.includes('flying'));
+}
+{
+ const s=seat([body('Smith','Artifact spells you cast cost {1} less to cast.'),land,card('Blue','', 'Artifact',{mv:2,costText:'{1}{U}'}),card('Double','', 'Artifact',{mv:2,costText:'{U}{U}'})]);
+ start(s);cast(s,0);cast(s,1);assert(C.payment(s,s.cards[2]));assert(!C.payment(s,s.cards[3]));
+ E.remove(0,0);assert(!C.payment(s,s.cards[2]));
+}
+{
+ const s=seat([card('Rule of Law',"Each player can't cast more than one spell each turn.",'Enchantment'),land,land,body(),body()]);
+ const p=start(s);cast(s,0);cast(s,1);cast(s,2);s.hand=[3,4];p.passing=true;C.advance();E.resolve('counter');
+ assert.equal(s.hand.length,1);assert.equal(p.queue.length,0);
+}
+console.log('Continuous boosts, retained counters, keyword expiry, reductions and cast limits passed');
+{
+ const loot=card('Faithless Looting','Draw two cards, then discard two cards.\nFlashback {2}{R}');
+ assert.equal(R.status(loot),'Partially automated');
+ const s=seat([loot,land,body(),land]);start(s);s.lib=[1,2,3];cast(s,0);
+ assert.equal(s.spent.length,3);assert.equal(s.lib.length,1);
+}
+{
+ const s=seat([card('Beast Within','Destroy target permanent. Its controller creates a 3/3 green Beast creature token.','Instant')]);
+ const b=seat([body()]);start(s,b);cast(b,0);cast(s,0,'resolve',{who:2,uid:0});
+ assert.equal(b.field.length,1);assert(b.field[0].token);assert.equal(b.field[0].power,3);
+}
+console.log('Primary effect with manual flashback and CPU removal compensation passed');

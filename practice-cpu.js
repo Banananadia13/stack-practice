@@ -42,7 +42,7 @@ const PracticeCPU=(()=>{
   function borrow(s,aim){
     const owner=pod().seats[aim.who-1],x=owner.field.find(y=>y.cid===aim.uid);
     if(!x||!legalTarget({trigger:'creature'},x))return;
-    detach(owner,x.cid);owner.field=owner.field.filter(y=>y!==x);refresh(owner);
+    detach(owner,x.cid);R.strip(x);owner.field=owner.field.filter(y=>y!==x);refresh(owner);
     const proxy={...x,borrowed:{seat:aim.who-1,id:x.cid},cid:s.cards.length,op:pod().seats.indexOf(s)+1,
       tapped:false,ready:true,combatReadyRound:g.turn,keywords:(x.keywords||'')+' Haste'};
     s.cards.push({...proxy});s.field.push(proxy);refresh(s);
@@ -50,7 +50,7 @@ const PracticeCPU=(()=>{
   function returnLoans(s){
     for(const x of s.field.slice().filter(x=>x.borrowed)){
       const {seat,id}=x.borrowed,owner=pod().seats[seat];
-      detach(s,x.cid);s.field=s.field.filter(y=>y!==x);
+      detach(s,x.cid);R.strip(x);s.field=s.field.filter(y=>y!==x);
       const returned={...x,cid:id,op:seat+1,keywords:x.text};
       delete returned.borrowed;delete returned.combatReadyRound;
       owner.field.push(returned);refresh(owner);
@@ -88,7 +88,10 @@ const PracticeCPU=(()=>{
   }
   function execute(s,ops,src,aim=prepare(s,ops)){
     const i=pod().seats.indexOf(s);
-    if(!aim){log(src.name+' · no legal target');return}
+    if(!aim||ops.some(a=>a.target==='ally'&&!s.field.some(x=>x.cid===aim.uid&&x.creature&&!has(x,'shroud'))||
+       a.target==='grave'&&!s.spent.includes(aim.uid)||a.target==='rival'&&!rivals(i).some(b=>b.k===aim.who))){
+      log(src.name+' · no legal target');return;
+    }
     const adjust=(k,n)=>{if(k)g.opponents[k-1]+=n;else g.life+=n};
     for(const a of ops){
       const n=a.n||1;
@@ -152,12 +155,14 @@ const PracticeCPU=(()=>{
     }))if(re.test(t+' '+c.type+' '+n))c.roles.push(role);
     if(c.yield&&!c.land)c.roles.push('Ramp');
     if(c.trigger==='skip'&&c.perm&&!c.ignored){c.trigger='develop';c.kind=c.land?'Land':'Permanent'}
-    if(c.trigger==='skip'&&!c.ignored&&/^(?:You )?draw (?:a|two|three) cards?\./i.test(t)){c.trigger='draw';c.kind='Draw'}
+    if(c.trigger==='skip'&&!c.ignored&&/^(?:You )?draw (?:a|two|three) cards?\.\s*$/i.test(t)){c.trigger='draw';c.kind='Draw'}
     if(c.trigger==='skip'&&!c.ignored&&c.roles.includes('Ramp')){c.trigger='ramp';c.kind='Ramp'}
     const role=special(c);
     if(role){c.trigger=role;c.kind=({tokens:'Create tokens',revive:'Reanimate',tutor:'Tutor',wipe:'Board wipe'})[role]}
     c.rules=R.compile(c,r);
     c.rules.complex=/\{(?:X|[^}]*\/[^}]*)\}| \/\/ /.test(r.costText||'')||/ \/\/ /.test(r.type||'');
+    c.colourless=!c.partial&&!c.rules.complex&&!/[WUBRG]/.test(r.costText||'');
+    if(c.creature&&r.text)c.baseWords=r.text.split('\n').filter(line=>!/^((?:other )?(?:artifact |token )?creatures you control |when|at the beginning|equipped |enchanted )/i.test(line)&&!line.includes(':')).join(' ');
     if(c.rules.ops.length&&!c.ignored&&!c.overridden){
       c.trigger='rules';c.kind='Spell';
     }else c.rules.ops=[];
@@ -169,7 +174,7 @@ const PracticeCPU=(()=>{
   function has(c,k){
     if(k==='indestructible'&&protectedNow(c))return true;
     if(!patterns.has(k))patterns.set(k,new RegExp('\\b(?:'+k+')\\b','i'));
-    return patterns.get(k).test(c.granted?c.keywords:c.text||c.keywords||'');
+    return patterns.get(k).test(c.keywords??c.baseWords??c.text??'');
   }
   function mine(id){
     const c=g.cards[id],r=info(id),a=entry(id),pt=(a.pt||'').split('/');
@@ -406,6 +411,7 @@ const PracticeCPU=(()=>{
         if(x.ignored||x.perm||/Sorcery/.test(x.type))continue;
         const shield=['Heroic Intervention','Boros Charm','Flawless Maneuver'].includes(x.name);
         if(shield){
+          if(c.trigger==='rules'&&e.aim?.uid==null)continue;
           if(e.reply||!e.aim?.who&&special(c)!=='wipe'||c.name==='Sunfall')continue;
           if(e.aim?.who&&!/destroy/i.test(c.text)&&x.name!=='Heroic Intervention')continue;
           if(x.name==='Flawless Maneuver'&&(e.aim?.who&&!s.field.find(y=>y.cid===e.aim.uid)?.creature||c.name==='Ruinous Ultimatum'))continue;
@@ -430,9 +436,19 @@ const PracticeCPU=(()=>{
     s.skipped=[];s.casts={};s.mana=0;s.float=0;s.cpu=true;
     return s;
   }
-  const sources=s=>s.field.filter(c=>c.yield&&!c.pendingSacrifice&&!c.tapped&&(!c.creature||c.ready||/\bhaste\b/i.test(c.text)));
-  function refresh(s){s.mana=s.float+sources(s).reduce((a,c)=>a+c.yield,0)}
-  function cost(s,c){return c.mana+(s.command.includes(c.cid)?2*(s.casts[c.cid]||0):0)}
+  const sources=s=>s.field.filter(c=>c.yield&&!c.pendingSacrifice&&!c.tapped&&(!c.creature||c.ready||has(c,'haste')));
+  function refresh(s){
+    if(typeof g!=='undefined'&&g?.practice?.seats?.includes(s))R.update(s.field);
+    s.mana=s.float+sources(s).reduce((a,c)=>a+c.yield,0)}
+  function cost(s,c){
+    const base=c.mana+(s.command.includes(c.cid)?2*(s.casts[c.cid]||0):0);
+    return Math.max(Math.min(base,c.pips?.length||0),base-R.discount(c,s.field));
+  }
+  function limited(s,c){
+    if(!s.turnCasts||!c.type||s.turnCasts.stamp!==stamp())return false;
+    return pod().seats.some((seat,i)=>E.live(i)&&seat.field.some(x=>x.rules?.static.some(a=>
+      a.kind==='limit'&&(!a.noncreature||!c.creature&&s.turnCasts.noncreature))));
+  }
   // One free redraw. Assess actual colours and early plays, including the commander.
   function keepOpening(s){
     const cards=s.hand.map(id=>s.cards[id]),lands=cards.filter(x=>x.land);
@@ -448,7 +464,7 @@ const PracticeCPU=(()=>{
   // Spend surplus colours first. Backtrack on competing coloured requirements.
   function payment(s,c){
     const need=cost(s,c);
-    if(need>s.mana)return;
+    if(need>s.mana||limited(s,c))return;
     const pool=sources(s),pips=c.pips.slice(0,need);
     const demand={};
     for(const id of s.hand){
@@ -559,9 +575,10 @@ const PracticeCPU=(()=>{
   const precombat=c=>has(c,'haste')||boots(c)||c.trigger==='draw'||c.trigger==='ramp'||
     /creatures you control (?:get|have|gain)|when .* enters, (?:draw|destroy|exile)/i.test(c.text);
   function projected(s,c,pay){
-    const field=s.field.filter(x=>!pay.ids.includes(x.cid));
+    const field=s.field.map(x=>pay.ids.includes(x.cid)?{...x,tapped:true}:x).filter(x=>!x.treasure||!pay.ids.includes(x.cid));
     if(c.perm)field.push({...c,tapped:tappedOnEntry(c),ready:false});
     const next={...s,hand:s.hand.filter(id=>id!==c.cid),command:s.command.filter(id=>id!==c.cid),field,float:pay.left};
+    if(!c.land)next.turnCasts={stamp:stamp(),noncreature:!c.creature||s.turnCasts?.stamp===stamp()&&s.turnCasts.noncreature};
     for(const a of c.rules?.ops||[]){
       if(a.op==='mana')next.float+=a.n;
       if(a.op==='treasure')for(let j=0;j<a.n;j++)field.push({cid:'T'+c.cid+'-'+j,colours:'WUBRG',yield:1});
@@ -584,7 +601,8 @@ const PracticeCPU=(()=>{
         if(chosen.label)aim=chosen;
         if(ops.some(x=>x.op==='draw'&&x.n>s.lib.length||x.op==='lose'&&x.n>=g.opponents[i]||
           x.op==='borrow'&&pod().phase==='second'||x.op==='grow'&&!s.field.some(y=>y.creature)))continue;
-        score=chosen.lethal?1000:40+ops.length*6+c.mana*3;
+        const lethal=chosen.lethal||ops.some(x=>['burnAll','drain'].includes(x.op)&&rivals(i).some(b=>x.n>=b.life));
+        score=lethal?1000:40+ops.length*6+c.mana*3;
       }else if(role==='revive'||role==='tutor'){
         if(c.name==='Vampiric Tutor'&&g.opponents[i]<=2)continue;
         // Search choices are made when a tutor resolves, never by peeking at a draw.
@@ -627,7 +645,7 @@ const PracticeCPU=(()=>{
     const scheduled=list.some(o=>o.scheduled&&payment(s,o.c));
     if(!scheduled&&swinging&&list.some(o=>o.c.mana<=s.mana)&&planAttack(i,s)?.score>=10000)return;
     const answers=bracket>2?s.hand.map(id=>s.cards[id]).filter(x=>instantAnswer(x)&&payment(s,x)):[];
-    const hasteGear=s.field.some(x=>boots(x)&&x.equipped==null&&!s.usedGear?.includes(x.cid))||list.some(o=>boots(o.c)&&payment(s,o.c));
+    const hasteGear=s.field.some(x=>x.rules?.static.some(a=>a.word==='haste'))||s.field.some(x=>boots(x)&&x.equipped==null&&!s.usedGear?.includes(x.cid))||list.some(o=>boots(o.c)&&payment(s,o.c));
     const wipeReady=list.some(o=>o.c.trigger==='wipe'&&payment(s,o.c));
     let best=0,selected,frontier=[{state:s,score:0,path:[]}],budget=220;
     for(let level=0;level<depth&&frontier.length&&budget>0;level++){
@@ -690,7 +708,9 @@ const PracticeCPU=(()=>{
     const prev=s.float;s.float=pay.left;
     for(const x of s.field)if(pay.ids.includes(x.cid))x.tapped=true;
     refresh(s);
-    const e={i,id:c.cid,cmd,prev,paid:pay.ids,target:aim?.label,aim,reaction,reply};
+    const oldCasts=s.turnCasts;
+    s.turnCasts={stamp:stamp(),noncreature:!c.creature||oldCasts?.stamp===stamp()&&oldCasts.noncreature};
+    const e={i,id:c.cid,cmd,prev,oldCasts,paid:pay.ids,target:aim?.label,aim,reaction,reply};
     pod().queue.unshift(e);
     log(s.name+(reaction?'':' · '+(phaseNames[pod().phase]||'Main'))+' casts '+c.name+(aim?' → '+aim.label:''));
     respond(e,c);
@@ -739,7 +759,7 @@ const PracticeCPU=(()=>{
   }
   function cleanup(s){
     returnLoans(s);
-    if(s.field.some(x=>/you have no maximum hand size/i.test(x.text)||['Reliquary Tower','Thought Vessel'].includes(x.name)))return;
+    if(s.field.some(x=>x.rules?.static.some(a=>a.kind==='unlimited')||['Reliquary Tower','Thought Vessel'].includes(x.name)))return;
     let budget=64;while(s.hand.length>7&&budget-->0)discardOne(s);
     if(s.hand.length>7)log('Cleanup limit reached · resolve remaining discards manually');
   }
@@ -988,6 +1008,7 @@ const PracticeCPU=(()=>{
         combat(e.i,x,e.defender-1,f);
       }else if(x&&outcome==='destroy')E.remove(e.i,e.id);
     }else if(outcome==='skip'){
+      s.turnCasts=e.oldCasts;
       (e.cmd?s.command:s.hand).push(e.id);
       if(e.cmd)s.casts[e.id]--;
       s.float=e.prev;
@@ -1017,8 +1038,8 @@ const PracticeCPU=(()=>{
           const victim=p.seats[j].field.find(x=>x.cid===id);
           if(victim&&legalTarget(c,victim)){
             E.remove(j,id,/^exile/i.test(c.text)?'exiled':/^return/i.test(c.text)?'hand':'spent');
-            if(c.name==='Swords to Plowshares')g.opponents[j]+=Math.max(0,+victim.power||0);
-            if(c.name==="Nature's Claim")g.opponents[j]+=4;
+            if(c.name==='Swords to Plowshares'&&+victim.power>0){g.opponents[j]+=+victim.power;emit(p.seats[j],'gain',victim)}
+            if(c.name==="Nature's Claim"){g.opponents[j]+=4;emit(p.seats[j],'gain',victim)}
             const gifts={'Beast Within':'Beast','Generous Gift':'Elephant','Pongify':'Ape','Rapid Hybridization':'Frog Lizard'};
             if(gifts[c.name])token(p.seats[j],'3/3',gifts[c.name]);
           }

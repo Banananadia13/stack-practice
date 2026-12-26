@@ -48,7 +48,10 @@ const {chromium}=require('playwright-core'),assert=require('node:assert/strict')
  assert.equal(await page.locator('#vpBar').count(),0);
  await click('home');await click('vp:new');
  await page.selectOption('#vpCPU','1');
- await click('vp:review:0');assert((await page.locator('#sheet').innerText()).includes('Offline CPU data'));await click('vp:setup');
+ await click('vp:review:0');assert((await page.locator('#sheet').innerText()).includes('Offline CPU data'));
+ await page.locator('#sheet summary').filter({hasText:'CPU support by card'}).click();
+ assert((await page.locator('#sheet').innerText()).includes('Fully automated'));
+ await click('vp:setup');
  await page.selectOption('#vpCount','1');
  await page.selectOption('#vpDeck0',ids[2]);
  await click('vp:start');await click('vp:confirm');await click('keep');
@@ -144,6 +147,19 @@ const {chromium}=require('playwright-core'),assert=require('node:assert/strict')
  await click('vp:result:resolve');
  assert.deepEqual(await page.evaluate(()=>[g.life,g.practice.cursor,g.practice.seats[0].field.length]),[37,1,2]);
  console.log('Offline second main, resume and single attack passed');
+ await page.evaluate(()=>{
+   const p=g.practice,s=p.seats[0];
+   const r={type:'Artifact',text:'{T}: Draw a card.',costText:'{1}',mv:1};
+   const x=PracticeCPU.analyse(PracticeEngine.classify({name:'Archive'},r),r);
+   Object.assign(s,{field:[{...x,cid:0,op:1}],cards:[{...x,cid:0},{...x,cid:1}],hand:[],lib:[1],activated:[]});
+   Object.assign(p,{queue:[],passing:true,cursor:0,phase:'second'});
+   persist();render();
+ });
+ await click('next');assert((await page.locator('#sheet').innerText()).includes('Activated ability'));
+ await page.reload();await click('vp:new');await click('vp:resume');
+ await click('vp:result:resolve');
+ assert.deepEqual(await page.evaluate(()=>{const s=g.practice.seats[0];return [s.hand.length,s.lib.length,s.field[0].tapped]}),[1,0,true]);
+ console.log('Offline rules review, activation and reload passed');
  assert.deepEqual(errors,[]);console.log('Offline pod, scheduled encounter, response, life, reload and solo isolation passed');
  }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});
