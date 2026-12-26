@@ -35,7 +35,7 @@ window.Practice=(()=>{
     function behaviour(){
       const cpu=+val('CPU');
       $('#vpMode').hidden=!!cpu;
-      $('#vpGuide').textContent=cpu?'Bots draw seven and play their own lands. Review each deck to check offline card data. Tap a rival to attack. Preview combat and supported wipes before resolving.':'';
+      $('#vpGuide').textContent=cpu?'Bots plan both main phases and discard down at cleanup. Review each deck to check offline card data. Tap a rival to attack. Preview combat and supported wipes before resolving.':'';
       cfg.seats.forEach((s,i)=>{
         const el=$('#vpDeck'+i);
         el.options[0].disabled=!!cpu;
@@ -155,6 +155,7 @@ window.Practice=(()=>{
       <div class="grid">${act('library:'+i,'Library · '+E.library(i).length)}${act('grave:'+i,'Graveyard · '+s.spent.length)}</div>
       ${s.field.map(c=>`<article><strong>${esc(c.name)} ${c.creature?esc((c.power??'?')+'/'+(c.toughness??'?')):''}</strong>
       <small>${c.creature?[c.tapped?'Tapped':'Untapped',c.goaded?'Goaded':s.cpu?'Creature':c.blockerOnly?'Blocker':'Attacker'].join(' · '):s.cpu?esc(c.type||c.kind)+(c.tapped?' · Tapped':' · Untapped'):'Ongoing effect'}</small>
+      ${c.granted?'<small>Equipped · '+esc(c.granted)+'</small>':''}
       <p class="rules">${esc(c.text)}</p><div class="line">${c.creature?act('goad:'+i+':'+c.cid,c.goaded?'Ungoad':'Goad')+act('stats:'+i+':'+c.cid,'Edit P/T'):''}
       ${act('take:'+i+':'+c.cid+':field','Steal','primary')}${act('remove:'+i+':'+c.cid,'Remove','danger')}</div></article>`).join('')||'<p>Nothing in play yet.</p>'}
       <details><summary>Exiled · ${s.exiled?.length||0}</summary>${(s.exiled||[]).map(n=>'<p>'+esc(s.cards[n].name)+'</p>').join('')}</details>`);
@@ -195,6 +196,7 @@ window.Practice=(()=>{
   }
   function guidance(e,c){
     const cpu=PracticeCPU,p=game(),role=cpu.special(c);
+    if(e.equip)return 'Resolve to attach the equipment and grant haste plus shroud or hexproof. The equipment stays in play if the ability is countered.';
     if(e.reply)return 'Resolve this response first. Pending · '+p.queue.slice(1).map(x=>esc(p.seats[x.i].cards[x.id].name)).join(' → ');
     if(e.attack)return 'Use the preview or handle combat manually.';
     if(role==='wipe'){
@@ -211,9 +213,9 @@ window.Practice=(()=>{
   }
   function event(){
     const p=game(),e=p.queue[0],c=current(),s=p.seats[e.i],art=data[c.ref]?.faces?.[0];
-    const attacker=s.field.find(x=>x.cid===e.id);
+    const attacker=e.attack&&s.field.find(x=>x.cid===e.id);
     const combat=s.cpu&&e.attack&&attacker?PracticeCPU.defend(attacker,PracticeCPU.boards()[e.defender]):null;
-    page(e.attack?'Incoming attack':c.kind,`<small>${tag(e.i)} · ${esc(s.name)} · Turn ${g.turn}</small>
+    page(e.equip?'Equip':e.attack?'Incoming attack':c.kind,`<small>${tag(e.i)} · ${esc(s.name)} · Turn ${g.turn}${s.cpu&&p.passing?' · '+(PracticeCPU.phaseNames[p.phase]||''):''}</small>
       <article>${/^https:\/\/cards\.scryfall\.io\//.test(art)?'<img src="'+esc(art)+'" alt="">':''}
       <h2>${esc(c.name)}</h2>
       ${attacker?`<p>${esc(attacker.power??'?')}/${esc(attacker.toughness??'?')} attacking ${e.defender?esc(p.seats[e.defender-1].name):'you'}</p>`:''}

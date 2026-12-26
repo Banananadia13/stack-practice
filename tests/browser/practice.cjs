@@ -128,6 +128,22 @@ const {chromium}=require('playwright-core'),assert=require('node:assert/strict')
  assert.equal(await page.locator('.laneRail').count(),0);
  assert.equal(await page.evaluate(()=>JSON.stringify(g)),snapshot);
  console.log('Offline lanes, touch, rotation and restoration passed');
+ await page.evaluate(()=>{
+   const p=g.practice,s=p.seats[0];
+   g.board=[];g.life=40;g.turn=5;g.opponents=[40];
+   const unit=(name,cid)=>({name,cid,type:'Creature',creature:true,perm:true,trigger:'body',mana:0,pips:[],roles:[],text:'',power:3,toughness:3,op:1,born:1});
+   Object.assign(s,{field:[unit('Attacker',0)],cards:[unit('Attacker',0),unit('Reserve',1)],hand:[1],lib:[],command:[],attacked:[],skipped:[],damage:0,mana:0,float:0});
+   Object.assign(p,{queue:[],passing:true,cursor:0,phase:'main',plans:[]});
+   persist();render();
+ });
+ await click('next');assert((await page.locator('#sheet').innerText()).includes('Declare blockers'));
+ await click('vp:result:auto');assert((await page.locator('#sheet').innerText()).includes('Second main'));
+ const paused=await page.evaluate(()=>JSON.stringify(g.practice));
+ await page.reload();await click('vp:new');await click('vp:resume');
+ assert.equal(await page.evaluate(()=>JSON.stringify(g.practice)),paused);
+ await click('vp:result:resolve');
+ assert.deepEqual(await page.evaluate(()=>[g.life,g.practice.cursor,g.practice.seats[0].field.length]),[37,1,2]);
+ console.log('Offline second main, resume and single attack passed');
  assert.deepEqual(errors,[]);console.log('Offline pod, scheduled encounter, response, life, reload and solo isolation passed');
  }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

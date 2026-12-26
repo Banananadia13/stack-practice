@@ -11,6 +11,7 @@ const PracticeCPU=(()=>{
     c.partial=!r.type||r.costText==null;
     if(!c.type){
       if(Object.hasOwn(basics,n)||lands.has(n))c.type='Land';
+      else if(boots(c)){c.type='Artifact — Equipment';c.mana=2}
       else if(Object.hasOwn(rocks,n)){c.type='Artifact';c.mana=rocks[n][0]}
       else if(c.trigger==='body')c.type='Creature';
     }
@@ -44,7 +45,7 @@ const PracticeCPU=(()=>{
   function has(c,k){
     if(k==='indestructible'&&protectedNow(c))return true;
     if(!patterns.has(k))patterns.set(k,new RegExp('\\b(?:'+k+')\\b','i'));
-    return patterns.get(k).test(c.text||c.keywords||'');
+    return patterns.get(k).test(c.granted?c.keywords:c.text||c.keywords||'');
   }
   function mine(id){
     const c=g.cards[id],r=info(id),a=entry(id),pt=(a.pt||'').split('/');
@@ -363,7 +364,7 @@ const PracticeCPU=(()=>{
   }
   function place(s,c,tapped=false){
     s.field.push({...c,op:pod().seats.indexOf(s)+1,born:g.turn,keywords:c.text,abilityText:c.text,
-      tapped:tapped||/enters (?:the battlefield )?tapped\./i.test(c.text)||c.name==='Worn Powerstone'});
+      tapped:tapped||tappedOnEntry(c)});
     refresh(s);trigger(s,s.field.at(-1),"enter");
   }
   function leave(s,id,zone='spent',fromBoard=false){
@@ -389,7 +390,7 @@ const PracticeCPU=(()=>{
   }
   function rivals(i){return boards().filter(b=>b.alive&&b.k!==i+1).sort((a,b)=>b.threat-a.threat)}
   function legalTarget(c,x){
-    if(x.land||protectedNow(x)&&x.hexproof||/\b(hexproof|shroud)\b/i.test(x.text))return false;
+    if(x.land||protectedNow(x)&&x.hexproof||has(x,'hexproof|shroud'))return false;
     if(/destroy/i.test(c.text)&&has(x,'indestructible'))return false;
     if(c.trigger==='creature'&&!x.creature||c.trigger==='artifact'&&!/Artifact/.test(x.type))return false;
     if(c.trigger==='engine'){
@@ -417,57 +418,125 @@ const PracticeCPU=(()=>{
     return choices.sort((a,b)=>b.score-a.score)[0];
   }
   const threshold=s=>[0,80,60,40][s.pressure]-4*(s.bracket-3);
-  function choose(i){
-    const s=pod().seats[i],options=[],hand=s.hand.concat(s.command).map(id=>s.cards[id]);
-    const planned=pod().plans.some(x=>x.turn===g.turn&&x.i===i&&!s.skipped.includes(x.id)&&hand.some(c=>c.cid===x.id));
-    // Avoid wiping away a winning attack or tapping its attackers for mana.
-    if(!planned&&pod().passing&&s.field.some(x=>x.creature)&&
-       hand.some(x=>!x.land&&x.trigger!=='skip'&&cost(s,x)<=s.mana)&&planAttack(i,s)?.score>=10000)return;
-    const reserve=s.bracket>=3&&hand.filter(c=>instantAnswer(c)&&payment(s,c));
+  // Project payments and known permanents only. Unknown draws are never sampled.
+  // All branches share immutable card definitions. Only offer() commits a spell.
+  const tappedOnEntry=c=>/enters (?:the battlefield )?tapped\./i.test(c.text)||c.name==='Worn Powerstone';
+  const boots=c=>['Lightning Greaves','Swiftfoot Boots'].includes(c.name);
+  const precombat=c=>has(c,'haste')||boots(c)||c.trigger==='draw'||c.trigger==='ramp'||
+    /creatures you control (?:get|have|gain)|when .* enters, (?:draw|destroy|exile)/i.test(c.text);
+  function projected(s,c,pay){
+    const field=s.field.filter(x=>!pay.ids.includes(x.cid));
+    if(c.perm)field.push({...c,tapped:tappedOnEntry(c),ready:false});
+    const next={...s,hand:s.hand.filter(id=>id!==c.cid),command:s.command.filter(id=>id!==c.cid),field,float:pay.left};
+    refresh(next);
+    return next;
+  }
+  const drawCount=c=>/three cards/i.test(c.text)?3:/two cards/i.test(c.text)?2:1;
+  function options(i,s){
+    const hand=s.hand.concat(s.command).map(id=>s.cards[id]),list=[];
     for(const c of hand){
       if(c.land||s.skipped.includes(c.cid)||c.trigger==='skip'&&!special(c)||c.ignored)continue;
-      const pay=payment(s,c);if(!pay)continue;
+      const scheduled=pod().plans.some(x=>x.turn===g.turn&&x.i===i&&x.id===c.cid);
+      if(c.trigger==='draw'&&!scheduled&&drawCount(c)>s.lib.length)continue;
       let score=0,aim;
       const role=special(c);
       if(role==='revive'||role==='tutor'){
         if(c.name==='Vampiric Tutor'&&g.opponents[i]<=2)continue;
-        const pick=findPick(s,c,role);if(!pick)continue;
-        score=role==='revive'?50+value(pick):50;
-        if(role==='revive')aim={label:pick.name,uid:pick.cid};
+        // Search choices are made when a tutor resolves, never by peeking at a draw.
+        if(role==='revive'){
+          const pick=findPick(s,c,role);if(!pick)continue;
+          aim={label:pick.name,uid:pick.cid};score=50+value(pick);
+        }else{
+          if(!s.lib.length)continue;
+          score=50;
+        }
       }else if(role==='tokens')score=44+c.mana*4;
-      else if(role==='wipe'){
-        const hits=swept(i,c);
-        score=hits.reduce((v,h)=>v+value(h.x)*(h.j===i?-1.35:1),0);
+      else if(c.trigger==='wipe'||role==='wipe'){
+        if(role==='wipe')score=swept(i,c).reduce((v,h)=>v+value(h.x)*(h.j===i?-1.35:1),0);
+        else{
+          const totals=boards().map(b=>b.alive?b.field.filter(x=>x.creature).reduce((v,x)=>v+value(x),0):0);
+          const own=totals.splice(i+1,1)[0];score=Math.max(...totals)-own;
+        }
         if(score<threshold(s))continue;
       }else if(removal.includes(c.trigger)){
         aim=target(i,c);if(!aim||aim.score<threshold(s))continue;
         score=aim.score+8*s.pressure;
-      }else if(c.trigger==='wipe'){
-        const totals=boards().map(b=>b.alive?b.field.filter(x=>x.creature).reduce((v,x)=>v+value(x),0):0);
-        const own=totals.splice(i+1,1)[0];score=Math.max(...totals)-own;
-        if(score<threshold(s))continue;
       }else if(c.perm||['draw','ramp'].includes(c.trigger)){
         score=25+c.mana*3+Math.min(30,(+c.power||0)*4)+(c.commander?28:0);
         if(c.yield||c.trigger==='ramp')score+=g.turn<5?68:9;
-        if(c.roles.includes('Draw'))score+=25;
+        if(c.roles.includes('Draw')||c.trigger==='draw')score+=25;
         score+=c.roles.filter(r=>s.strategy.includes(r)).length*12;
-        if(s.bracket>=4){
-          const remaining=s.mana-cost(s,c);
-          const follow=hand.filter(x=>x!==c&&!x.land&&x.perm&&cost(s,x)<=remaining);
-          if(follow.length)score+=Math.min(18,Math.max(...follow.map(x=>cost(s,x)*4)));
-          if(c.yield&&!c.creature&&hand.some(x=>x!==c&&cost(s,x)>remaining&&cost(s,x)<=remaining+c.yield))score+=20;
-        }
-        if(reserve.length){
-          const after={...s,float:0,field:s.field.filter(x=>!pay.ids.includes(x.cid))};
-          if(c.yield&&!c.creature&&!/enters .*tapped/i.test(c.text)&&c.name!=='Worn Powerstone')after.field.push(c);
-          refresh(after);
-          if(!reserve.some(x=>payment(after,x)))score-=(s.bracket-2)*12;
-        }
+        if(c.creature&&has(c,'haste')&&pod().phase==='main')score+=18;
       }else continue;
-      if(pod().plans.some(x=>x.turn===g.turn&&x.i===i&&x.id===c.cid))score+=500;
-      if(score>0)options.push({c,aim,pay,score:score+Math.random()*(5-s.bracket)*9});
+      if(scheduled)score+=500;
+      list.push({c,aim,score,scheduled});
     }
-    return options.sort((a,b)=>b.score-a.score)[0];
+    return list.sort((a,b)=>b.score-a.score);
+  }
+  function choose(i){
+    const s=pod().seats[i],list=options(i,s);
+    if(!list.length)return;
+    const bracket=s.bracket,depth=[0,0,1,2,3,5][bracket],width=[0,0,2,3,5,7][bracket];
+    const before=pod().passing&&pod().phase==='main';
+    const swinging=before&&s.field.some(x=>x.creature&&StackCombat.canAttack(x,g.turn));
+    const scheduled=list.some(o=>o.scheduled&&payment(s,o.c));
+    if(!scheduled&&swinging&&list.some(o=>o.c.mana<=s.mana)&&planAttack(i,s)?.score>=10000)return;
+    const answers=bracket>2?s.hand.map(id=>s.cards[id]).filter(x=>instantAnswer(x)&&payment(s,x)):[];
+    const hasteGear=s.field.some(x=>boots(x)&&x.equipped==null&&!s.usedGear?.includes(x.cid))||list.some(o=>boots(o.c)&&payment(s,o.c));
+    const wipeReady=list.some(o=>o.c.trigger==='wipe'&&payment(s,o.c));
+    let best=0,selected,frontier=[{state:s,score:0,path:[]}],budget=220;
+    for(let level=0;level<depth&&frontier.length&&budget>0;level++){
+      const next=[];
+      for(const branch of frontier){
+        const {state,path}=branch;
+        for(const o of list){
+          const {c,aim}=o;
+          if(!state.hand.includes(c.cid)&&!state.command.includes(c.cid))continue;
+          if(!level&&scheduled&&!o.scheduled)continue;
+          if(--budget<0)break;
+          const pay=payment(state,c);if(!pay)continue;
+          const wipe=c.trigger==='wipe';
+          // Never count a victim or a graveyard target twice, or assume a
+          // previously developed creature will survive a sweeper.
+          if(wipe&&path.some(x=>x.c.creature||x.c.trigger==='tokens'||x.c.trigger==='revive'||x.aim||x.c.trigger==='wipe'))continue;
+          if(aim&&path.some(x=>x.c.trigger==='wipe'||x.aim&&aim.who===x.aim.who&&aim.uid===x.aim.uid))continue;
+          const after=projected(state,c,pay);
+          if(wipe){
+            after.field=after.field.filter(x=>!x.creature||c.name==='Ruinous Ultimatum'||has(x,'indestructible')&&c.name!=='Sunfall');
+            refresh(after);
+          }
+          const first=branch.first||{...o,pay};
+          let bonus=0;
+          if(!level){
+            if(c.trigger==='draw')bonus+=18;
+            if(c.yield&&!c.creature&&!tappedOnEntry(c))bonus+=8;
+            if(wipe)bonus+=12;
+            if(wipeReady&&!wipe&&c.creature&&!o.scheduled)continue;
+            if(before&&precombat(c))bonus+=10;
+          }
+          const score=branch.score+o.score+bonus;
+          // Mana floating in this phase cannot protect us on the next turn.
+          const open={...after,float:0};refresh(open);
+          const preserved=answers.some(x=>open.hand.includes(x.cid)&&payment(open,x));
+          const penalty=answers.length&&!preserved&&!instantAnswer(first.c)?(bracket-2)*16:0;
+          const rank=score-penalty;
+          if(rank>best){best=rank;selected=first}
+          next.push({state:after,path:path.concat(o),first,score,rank});
+        }
+      }
+      frontier=next.sort((a,b)=>b.rank-a.rank).slice(0,width);
+    }
+    if(!selected)return;
+    // Save ordinary creatures for main two unless floating mana would be lost.
+    if(swinging&&!selected.scheduled&&selected.c.creature&&!precombat(selected.c)&&!hasteGear&&!s.float){
+      for(const o of list){
+        if(o.c.creature||!precombat(o.c))continue;
+        const pay=payment(s,o.c);
+        if(pay&&payment(projected(s,o.c,pay),selected.c))return {...o,pay};
+      }
+      return;
+    }
+    return selected;
   }
   function offer(i,{c,aim,pay,reply},reaction=false){
     const s=pod().seats[i],cmd=s.command.includes(c.cid),pile=cmd?s.command:s.hand;
@@ -478,7 +547,7 @@ const PracticeCPU=(()=>{
     refresh(s);
     const e={i,id:c.cid,cmd,prev,paid:pay.ids,target:aim?.label,aim,reaction,reply};
     pod().queue.unshift(e);
-    log(s.name+' casts '+c.name+(aim?' → '+aim.label:''));
+    log(s.name+(reaction?'':' · '+(phaseNames[pod().phase]||'Main'))+' casts '+c.name+(aim?' → '+aim.label:''));
     respond(e,c);
   }
   function react(trigger,label,force){
@@ -498,20 +567,67 @@ const PracticeCPU=(()=>{
       }
     }
   }
-  function start(i,s){
-    s.skipped=[];s.float=0;s.attacked=[];
-    for(const c of s.field){c.tapped=false;c.ready=true}
-    draw(s);refresh(s);
-    if(!E.live(i))return;
-    const hand=s.hand.map(n=>s.cards[n]);
-    const goals=hand.concat(s.command.map(id=>s.cards[id])).filter(c=>!c.land&&!c.ignored&&c.trigger!=='skip');
-    const missing=goals.flatMap(c=>c.pips.filter((p,j)=>c.pips.indexOf(p)===j&&
-      c.pips.filter(t=>t===p).length>sources(s).filter(x=>x.colours.includes(p)).length));
-    const rank=c=>c.yield*10+missing.filter(p=>c.colours.includes(p)).length*5-(/enters .*tapped/i.test(c.text)?4:0);
-    const land=hand.filter(c=>c.land&&!c.ignored).sort((a,b)=>rank(b)-rank(a))[0];
-    if(land){
-      s.hand.splice(s.hand.indexOf(land.cid),1);place(s,land);log(s.name+' plays '+land.name);
-    }else log(s.name+' · no land to play');
+  function landDrop(s){
+    // Old saves already played a land before entering main. Only a fresh
+    // turn may explicitly advertise an unused drop.
+    if(s.landPlayed!==false)return;
+    const hand=s.hand.map(n=>s.cards[n]),lands=hand.filter(x=>x.land&&!x.ignored);
+    if(!lands.length)return;
+    const goals=hand.concat(s.command.map(id=>s.cards[id])).filter(x=>!x.land&&!x.ignored&&x.trigger!=='skip');
+    const missing=goals.flatMap(x=>x.pips.filter((p,j)=>x.pips.indexOf(p)===j&&
+      x.pips.filter(t=>t===p).length>sources(s).filter(y=>y.colours.includes(p)).length));
+    const rank=c=>{
+      const test=projected(s,c,{ids:[],left:s.float});
+      return c.yield*10+missing.filter(p=>c.colours.includes(p)).length*5-(tappedOnEntry(c)?9:0)+
+        goals.filter(x=>payment(test,x)).length*12;
+    };
+    const land=lands.map(c=>({c,n:rank(c)})).sort((a,b)=>b.n-a.n)[0].c;
+    s.landPlayed=true;
+    s.hand.splice(s.hand.indexOf(land.cid),1);place(s,land);log(s.name+' plays '+land.name);
+  }
+  function timed(s,step){
+    for(const c of s.field.slice())for(const line of (c.text||'').split('\n')){
+      const match=line.match(/^At the beginning of your (upkeep|end step), (.+)$/i);
+      if(match&&match[1].toLowerCase()===step&&simple(s,match[2]))log(s.name+' · '+step+' · '+c.name);
+    }
+  }
+  function cleanup(s){
+    if(s.field.some(x=>/you have no maximum hand size/i.test(x.text)||['Reliquary Tower','Thought Vessel'].includes(x.name)))return;
+    while(s.hand.length>7){
+      const lands=s.hand.filter(id=>s.cards[id].land).length;
+      const keep=x=>x.land?(lands>1||s.field.filter(y=>y.land).length>=6?5:75):
+        x.trigger==='skip'||x.ignored?0: value(x)+(instantAnswer(x)?45:0)+
+        (x.roles.some(r=>s.strategy.includes(r))?20:0)-(x.mana>s.mana+3?12:0);
+      const id=s.hand.reduce((a,b)=>keep(s.cards[a])<=keep(s.cards[b])?a:b);
+      s.hand.splice(s.hand.indexOf(id),1);s.spent.push(id);
+      log(s.name+' discards '+s.cards[id].name+' at cleanup');
+    }
+  }
+  // Only these two equipment profiles are automated. Do not interpret other
+  // equipment text as an equip cost or as granted keywords.
+  function detach(s,id){
+    for(const item of s.field){
+      if(item.equipped==null||item.cid!==id&&item.equipped!==id)continue;
+      const target=s.field.find(x=>x.cid===item.equipped);
+      if(target){delete target.granted;target.keywords=target.text}
+      delete item.equipped;
+    }
+  }
+  function equip(i,s){
+    for(const item of s.field){
+      if(!boots(item)||item.equipped!=null||s.usedGear?.includes(item.cid))continue;
+      const targets=s.field.filter(x=>x.creature&&!x.tapped&&!x.granted&&!has(x,'shroud|defender')&&
+        x.born===g.turn&&!has(x,'haste')&&+x.power>0);
+      const target=targets.sort((a,b)=>strength(b)-strength(a))[0];
+      if(!target)continue;
+      const pay=payment(s,{cid:item.cid,mana:item.name==='Lightning Greaves'?0:1,pips:[]});
+      if(!pay)continue;
+      (s.usedGear??=[]).push(item.cid);
+      pod().queue.unshift({i,id:item.cid,equip:true,uid:target.cid,target:target.name,prev:s.float,paid:pay.ids});
+      s.float=pay.left;
+      for(const x of s.field)if(pay.ids.includes(x.cid))x.tapped=true;
+      refresh(s);log(s.name+' equips '+item.name+' → '+target.name);return true;
+    }
   }
   // Forecast with public information only. Use the same block choices as the
   // preview, consuming each blocker once without touching the live battlefield.
@@ -602,19 +718,38 @@ const PracticeCPU=(()=>{
     log(s.name+' attacks '+(b.k?'P'+(b.k+1):'you')+' with '+c.name);
     return true;
   }
+  const phaseNames={start:'Untap',upkeep:'Upkeep',draw:'Draw',main:'First main',begin:'Beginning of combat',
+    combat:'Declare attackers',blocks:'Declare blockers',damage:'Combat damage',second:'Second main',end:'End step',cleanup:'Cleanup'};
   function advance(){
     const p=pod();
     while(p.cursor<p.seats.length&&!p.queue.length){
       const i=p.cursor,s=p.seats[i];
       if(!E.live(i)||!rivals(i).length){p.cursor++;p.phase='start';continue}
-      if(p.phase==='start'){start(i,s);p.phase='main';continue}
-      if(p.phase==='main'){
-        const action=choose(i);
-        if(action){offer(i,action);return}
-        s.float=0;refresh(s);p.phase='combat';
+      switch(p.phase){
+        case 'start':
+          s.skipped=[];s.float=0;s.attacked=[];s.usedGear=[];s.landPlayed=false;
+          for(const c of s.field){c.tapped=false;c.ready=true}
+          refresh(s);p.phase='upkeep';break;
+        case 'upkeep':timed(s,'upkeep');p.phase='draw';break;
+        case 'draw':draw(s);p.phase='main';break;
+        case 'main':case 'second':{
+          landDrop(s);
+          if(!E.live(i))continue;
+          const action=choose(i);
+          if(action){offer(i,action);return}
+          if(p.phase==='main'&&equip(i,s))return;
+          s.float=0;refresh(s);p.phase=p.phase==='main'?'begin':'end';break;
+        }
+        case 'begin':p.phase='combat';break;
+        case 'combat':
+          if(attack(i,s)){p.phase='blocks';return}
+          p.phase='second';break;
+        // A pending attacker removed via the board has no damage to resolve.
+        case 'blocks':case 'damage':p.phase='combat';break;
+        case 'end':timed(s,'end step');p.phase='cleanup';break;
+        case 'cleanup':cleanup(s);p.cursor++;p.phase='start';break;
+        default:throw Error('Unknown CPU phase '+p.phase);
       }
-      if(attack(i,s))return;
-      p.cursor++;p.phase='start';
     }
   }
   function round(){
@@ -628,7 +763,18 @@ const PracticeCPU=(()=>{
   }
   function resolve(outcome){
     const p=pod(),e=p.queue.shift(),s=p.seats[e.i],c=s.cards[e.id];
-    if(e.attack){
+    if(e.equip){
+      const item=s.field.find(x=>x.cid===e.id),target=s.field.find(x=>x.cid===e.uid);
+      if(outcome==='skip'){
+        s.float=e.prev;
+        for(const x of s.field)if(e.paid.includes(x.cid))x.tapped=false;
+      }else if(outcome==='resolve'&&item&&target&&!has(target,'shroud')){
+        item.equipped=target.cid;
+        target.granted=item.name==='Lightning Greaves'?'Haste, shroud':'Haste, hexproof';
+        target.keywords=(target.text||'')+' '+target.granted;
+      }
+    }else if(e.attack){
+      p.phase='damage';
       const x=s.field.find(x=>x.cid===e.id);
       if(x&&['damage','auto'].includes(outcome)){
         const f=outcome==='auto'?defend(x,boards()[e.defender]):fight(x,[]);
@@ -661,7 +807,7 @@ const PracticeCPU=(()=>{
           if(p.seats[j].field.some(x=>x.cid===id))E.remove(j,id,/^exile/i.test(c.text)?'exiled':/^return/i.test(c.text)?'hand':'spent');
         }
         if(c.trigger==='draw'){
-          const n=/^.*three cards/i.test(c.text)?3:/two cards/i.test(c.text)?2:1;
+          const n=drawCount(c);
           for(let k=0;k<n&&E.live(e.i);k++)draw(s);
         }
         if(c.trigger==='ramp'){
@@ -683,5 +829,5 @@ const PracticeCPU=(()=>{
     }
     if(p.passing&&!p.queue.length)advance();
   }
-  return {keepOpening,mine,defend,boards,fight,preview,swing,special,swept,init,analyse,round,finish,resolve,react,refresh,leave,advance,payment,choose};
+  return {phaseNames,detach,keepOpening,mine,defend,boards,fight,preview,swing,special,swept,init,analyse,round,finish,resolve,react,refresh,leave,advance,payment,choose};
 })();

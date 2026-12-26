@@ -149,6 +149,7 @@ const PracticeEngine=(()=>{
   }
   function remove(i,id,zone="spent"){
     const s=g.practice.seats[i];if(!s.field.some(x=>x.cid===id))return;
+    if(s.cpu)PracticeCPU.detach(s,id);
     s.field=s.field.filter(c=>c.cid!==id);
     if(s.cpu)PracticeCPU.leave(s,id,zone,true);else s.spent.push(id);
     g.practice.queue=g.practice.queue.filter(e=>!e.attack||e.i!==i||e.id!==id);
@@ -163,6 +164,7 @@ const PracticeEngine=(()=>{
     const field=s.field.find(x=>x.cid===id);
     if(zone==='field'){
       if(!field)return;
+      if(s.cpu)PracticeCPU.detach(s,id);
       s.field=s.field.filter(x=>x!==field);
       p.queue=p.queue.filter(e=>!(e.attack&&e.i===i&&e.id===id));
     }else{

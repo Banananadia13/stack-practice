@@ -168,3 +168,73 @@ console.log('Combined lethal, defence, goad, vigilance, commander damage, mana, 
  x.hand=[2];C.refresh(x);C.advance();
  assert(p.queue[0].attack);assert.equal(p.queue[0].defender,0);
 }
+
+// Stage 2. Start with deterministic zones so the same position can be
+// checked after a save, a counter or a change in the order of unknown draws.
+function turn(field,hand,lib=[]){
+ const s=fixture([...field,...hand,...lib]),p=start(s);ctx.g.turn=6;
+ s.attacked=[];s.field=s.cards.slice(0,field.length).map(x=>({...x,op:1,born:1,ready:true}));
+ s.hand=hand.map((_,i)=>field.length+i);s.lib=lib.map((_,i)=>field.length+hand.length+i);
+ p.phase='main';p.cursor=0;p.passing=true;C.refresh(s);return p;
+}
+const ring=card('Sol Ring'),two=card('Scout',{type:'Creature',mv:2,power:2,toughness:2});
+const rush=unit('Hasty',3,3,'Haste');
+for(const answer of ['resolve','counter','skip']){
+ const p=turn([card('Island')],[ring,two]);
+ C.advance();assert.equal(p.queue[0].id,1);
+ E.resolve(answer);
+ if(answer==='resolve')assert.equal(p.queue[0].id,2);
+ else assert.equal(p.queue.length,0);
+}
+{
+ const p=turn([bear,...islands.slice(0,5)],[two,rush]);
+ C.advance();assert.equal(p.queue[0].id,7);assert.equal(p.phase,'main');
+ E.resolve('resolve');assert.equal(p.phase,'blocks');assert(p.queue[0].attack);
+ ctx.g=JSON.parse(JSON.stringify(ctx.g));E.resolve('auto');E.resolve('auto');
+ const q=ctx.g.practice;assert.equal(q.phase,'second');assert.equal(q.queue[0].id,6);
+ assert.equal(ctx.g.life,34);E.resolve('resolve');assert.equal(q.cursor,1);assert.equal(q.seats[0].mana,0);
+}
+{
+ const p=turn(islands.slice(0,6),[two,card('Wrath of God')]);
+ const rival=fixture([unit('Big',9,9)]);p.seats.push(rival);rival.field=[{...rival.cards[0],op:2,born:1}];
+ ctx.g.opponents.push(40);C.advance();assert.equal(p.queue[0].id,7);
+ E.resolve('resolve');assert.equal(rival.field.length,0);assert.equal(p.queue[0].id,6);
+}
+{
+ const drawOne=card('Insight',{type:'Sorcery',mv:1,text:'Draw a card.'});
+ const p=turn([card('Island')],[drawOne],[card('Island'),card('Forest')]);
+ p.seats[0].landPlayed=false;
+ const snapshot=JSON.stringify(ctx.g);C.choose(0);assert.equal(JSON.stringify(ctx.g),snapshot);
+ C.advance();E.resolve('resolve');assert.equal(p.seats[0].field.length,2);assert(p.seats[0].landPlayed);
+ assert.equal(p.seats[0].lib.length,1);
+}
+{
+ const p=turn([card('Island'),card('Island'),card('Wastes')],[two,card('Counterspell',{type:'Instant',costText:'{U}{U}'})]);
+ C.advance();assert.equal(p.queue.length,0);assert.equal(p.seats[0].mana,3);
+}
+for(const name of ['Swiftfoot Boots','Lightning Greaves']){
+ const gear=card(name,{type:'Artifact — Equipment',mv:2});
+ const p=turn([gear,...islands.slice(0,3)],[two]);
+ C.advance();E.resolve('resolve');assert(p.queue[0].equip);
+ E.resolve('resolve');assert(p.queue[0].attack);assert.equal(p.seats[0].mana,name==='Swiftfoot Boots'?0:1);
+ E.resolve('auto');assert.equal(ctx.g.life,38);E.remove(0,0);
+ assert(!p.seats[0].field.find(x=>x.cid===4).granted);
+}
+for(const unlimited of [false,true]){
+ const p=turn([card(unlimited?'Reliquary Tower':'Island')],islands.slice(0,9));
+ p.phase='end';C.advance();assert.equal(p.seats[0].hand.length,unlimited?9:7);
+ assert.equal(p.seats[0].spent.length,unlimited?0:2);
+}
+{
+ const engine=card('Clock',{type:'Artifact',text:'At the beginning of your upkeep, draw a card.\nAt the beginning of your end step, draw a card.'});
+ const p=turn([engine],[],islands.slice(0,4));p.phase='start';C.advance();
+ assert.equal(p.seats[0].lib.length,1);assert.equal(p.seats[0].hand.length,2);
+ assert.equal(p.seats[0].field.length,2);
+}
+console.log('Turn planning, disruption, phase resume, wipe timing, late land, reserves, equipment, timed draws and cleanup passed');
+for(const bracket of [2,5]){
+ const large=card('Large',{type:'Creature',power:5,toughness:5,mv:4});
+ const p=turn(islands.slice(0,4),[large,two,two]);p.seats[0].bracket=bracket;
+ assert.equal(C.choose(0).c.name,bracket===2?'Large':'Scout');
+}
+console.log('Bracket 5 prefers two Scouts over a single stronger play in the search fixture');
