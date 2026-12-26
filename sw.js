@@ -1,10 +1,10 @@
 // Bump the shell revision on each release. Downloaded decks survive shell upgrades.
 'use strict';
-const SHELL='stack-practice-shell-26';
+const SHELL='stack-practice-shell-27';
 const ART='stack-practice-cards-v1';
 const root=self.registration.scope;
 const files=[
-  'index.html','practice-cards.js','practice-engine.js?v=26','practice-cpu.js?v=26','practice.js?v=26','qr.js?v=17','jsQR.js?v=17','local-table.js?v=18','combos.js?v=16','spellbook-worker.js?v=16','multiplayer.js?v=17','manifest.webmanifest','mark.svg','mat.svg','physical.svg','virtual.svg',
+  'index.html','practice-cards.js','practice-engine.js?v=27','practice-rules.js?v=27','practice-cpu.js?v=27','practice.js?v=27','qr.js?v=17','jsQR.js?v=17','local-table.js?v=18','combos.js?v=16','spellbook-worker.js?v=16','multiplayer.js?v=17','manifest.webmanifest','mark.svg','mat.svg','physical.svg','virtual.svg',
   'engine.js?v=14','table.js?v=25','table.css?v=23','preloaded.js?v=24','offline.js?v=24',
   'physical.html','upgrade.js','trackers.js','compact.js','battlefield.js',
   'effects.js','blockers.js','creature-editor.js','combat-rules.js','combat.js'

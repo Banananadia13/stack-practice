@@ -6,6 +6,96 @@ const PracticeCPU=(()=>{
   const lands=new Set(("Ancient Tomb|Blast Zone|Bonders' Enclave|Buried Ruin|Cavern of Souls|City of Traitors|Command Beacon|Crystal Vein|Darksteel Citadel|Deserted Temple|Eldrazi Temple|Emergence Zone|Eye of Ugin|Fabled Passage|Gemstone Caverns|Ghost Town|Inventors' Fair|Mishra's Workshop|Prismatic Vista|Sanctum of Ugin|Scavenger Grounds|The Mycosynth Gardens|Treasure Vault|Urza's Saga|War Room|Wasteland|Academy Ruins|Archway of Innovation|Cascade Bluffs|Castle Doom|Command Tower|Fiery Islet|Great Furnace|Inkmoth Nexus|Karn's Bastion|Mines of Moria|Riverglide Pathway|Seat of the Synod|Shivan Reef|Spirebluff Canal|Steam Vents|Stormcarved Coast|Sulfur Falls|Training Center|Blood Crypt|Bloodstained Mire|Bojuka Bog|Dragonskull Summit|Luxury Suite|Mosswort Bridge|Nurturing Peatland|Overgrown Tomb|Reliquary Tower|Rootbound Crag|Spire Garden|Stomping Ground|Thornspire Verge|Undergrowth Stadium|Verdant Catacombs|Wastewood Verge|Wooded Foothills|Woodland Cemetery|Yavimaya, Cradle of Growth|Ziatora's Proving Ground|Arena of Glory|Arid Mesa|Battlefield Forge|Bleachbone Verge|Caves of Koilos|City of Brass|Godless Shrine|Lazotep Quarry|Marsh Flats|Phyrexian Tower|Plaza of Heroes|Reflecting Pool|Savai Triome|Shadowy Backstreet|Shizo, Death's Storehouse|Silent Clearing|Spectator Seating|Spymaster's Vault|Sulfurous Springs|Takenuma, Abandoned Mire|Turbulent Moor|Urborg, Tomb of Yawgmoth|Vault of Champions").split('|'));
   const rocks={'Sol Ring':[1,2],'Arcane Signet':[2,1],'Mind Stone':[2,1],'Thran Dynamo':[4,3],'Worn Powerstone':[3,2],'Hedron Archive':[4,2],'Thought Vessel':[2,1]};
   const removal=['creature','permanent','engine','artifact'];
+  const R=PracticeRules;
+  function prepare(s,ops){
+    const i=pod().seats.indexOf(s);
+    for(const a of ops){
+      if(a.target==='rival'){
+        const b=rivals(i).sort((x,y)=>x.life-y.life)[0];
+        if(!b)return;
+        return {who:b.k,label:b.k?'P'+(b.k+1):'you',lethal:b.life<=a.n};
+      }
+      if(a.target==='enemy'){
+        // Borrow only other bots' noncommander creatures. Player cards remain manual.
+        for(const b of rivals(i).filter(b=>b.k)){
+          const x=b.field.filter(x=>x.creature&&!x.commander&&!x.borrowed&&!x.token&&legalTarget({trigger:'creature'},x))
+            .sort((x,y)=>strength(y)-strength(x))[0];
+          if(x)return {who:b.k,uid:x.cid,label:x.name+' · P'+(b.k+1)};
+        }
+        return;
+      }
+      if(a.target==='ally'||a.target==='grave'){
+        const pool=a.target==='ally'?s.field.filter(x=>x.creature&&!has(x,'shroud')):
+          s.spent.map(id=>s.cards[id]).filter(x=>!a.type||x.type.toLowerCase().includes(a.type));
+        const x=pool.sort((x,y)=>value(y)-value(x))[0];
+        if(!x)return;
+        return {uid:x.cid,label:x.name};
+      }
+    }
+    return {};
+  }
+  function treasure(s){
+    const x={name:'Treasure token',type:'Token Artifact — Treasure',token:true,treasure:true,perm:true,
+      yield:1,colours:'WUBRG',mana:0,roles:['Ramp'],text:'Sacrifice for one mana of any colour.',cid:s.cards.length};
+    s.cards.push(x);place(s,x);
+  }
+  function borrow(s,aim){
+    const owner=pod().seats[aim.who-1],x=owner.field.find(y=>y.cid===aim.uid);
+    if(!x||!legalTarget({trigger:'creature'},x))return;
+    detach(owner,x.cid);owner.field=owner.field.filter(y=>y!==x);refresh(owner);
+    const proxy={...x,borrowed:{seat:aim.who-1,id:x.cid},cid:s.cards.length,op:pod().seats.indexOf(s)+1,
+      tapped:false,ready:true,combatReadyRound:g.turn,keywords:(x.keywords||'')+' Haste'};
+    s.cards.push({...proxy});s.field.push(proxy);refresh(s);
+  }
+  function returnLoans(s){
+    for(const x of s.field.slice().filter(x=>x.borrowed)){
+      const {seat,id}=x.borrowed,owner=pod().seats[seat];
+      detach(s,x.cid);s.field=s.field.filter(y=>y!==x);
+      const returned={...x,cid:id,op:seat+1,keywords:x.text};
+      delete returned.borrowed;delete returned.combatReadyRound;
+      owner.field.push(returned);refresh(owner);
+    }
+    refresh(s);
+  }
+  function execute(s,ops,src,aim=prepare(s,ops)){
+    const i=pod().seats.indexOf(s);
+    if(!aim){log(src.name+' · no legal target');return}
+    const adjust=(k,n)=>{if(k)g.opponents[k-1]+=n;else g.life+=n};
+    for(const a of ops){
+      const n=a.n||1;
+      switch(a.op){
+        case 'draw':for(let j=0;j<n&&E.live(i);j++)draw(s);break;
+        case 'discard':for(let j=0;j<n&&s.hand.length;j++)discardOne(s);break;
+        case 'mill':s.spent.push(...s.lib.splice(0,n));break;
+        case 'scry':case 'surveil':{
+          // Only examine the cards revealed by this instruction, after resolution.
+          const wantLand=s.field.filter(x=>x.land).length<4&&!s.hand.some(id=>s.cards[id].land);
+          const rank=id=>{const x=s.cards[id];return x.land?(wantLand?150:0):x.trigger==='skip'?0:value(x)};
+          const top=s.lib.splice(0,n).sort((a,b)=>rank(b)-rank(a));
+          s.lib.unshift(...top.filter(rank));
+          (a.op==='scry'?s.lib:s.spent).push(...top.filter(id=>!rank(id)));break;
+        }
+        case 'gain':case 'lose':adjust(i+1,a.op==='gain'?n:-n);break;
+        case 'burn':adjust(aim.who,-n);break;
+        case 'drain':case 'burnAll':for(const b of rivals(i))adjust(b.k,-n);break;
+        case 'treasure':for(let j=0;j<n;j++)treasure(s);break;
+        case 'token':for(let j=0;j<n;j++)token(s,a.pt,a.name,a.keywords);break;
+        case 'grow':for(const x of s.field.filter(x=>x.creature&&(a.target==='all'||x.cid===(a.target==='self'?src.cid:aim.uid)))){
+          x.plus=(x.plus||0)+n;x.power=(+x.power||0)+n;x.toughness=(+x.toughness||0)+n;
+        }break;
+        case 'recover':if(s.spent.includes(aim.uid)){s.spent.splice(s.spent.indexOf(aim.uid),1);s.hand.push(aim.uid)}break;
+        case 'basic':{
+          const k=s.lib.findIndex(id=>Object.hasOwn(basics,s.cards[id].name));
+          if(k>=0)place(s,s.cards[s.lib.splice(k,1)[0]],a.tapped);
+          Table.shuffle(s.lib);break;
+        }
+        case 'mana':s.float+=n;break;
+        case 'borrow':borrow(s,aim);break;
+      }
+      log(src.name+' · '+a.op+' '+n+(aim.label?' → '+aim.label:''));
+    }
+    refresh(s);
+  }
   function analyse(card,r={}){
     const c={...card},n=c.name,t=c.text||'';
     c.partial=!r.type||r.costText==null;
@@ -37,6 +127,11 @@ const PracticeCPU=(()=>{
     if(c.trigger==='skip'&&!c.ignored&&c.roles.includes('Ramp')){c.trigger='ramp';c.kind='Ramp'}
     const role=special(c);
     if(role){c.trigger=role;c.kind=({tokens:'Create tokens',revive:'Reanimate',tutor:'Tutor',wipe:'Board wipe'})[role]}
+    c.rules=R.compile(c,r);
+    c.rules.complex=/\{(?:X|[^}]*\/[^}]*)\}| \/\/ /.test(r.costText||'')||/ \/\/ /.test(r.type||'');
+    if(c.rules.ops.length&&!c.ignored&&!c.overridden){
+      c.trigger='rules';c.kind='Spell';
+    }else c.rules.ops=[];
     return c;
   }
   // Combat uses the same preview for CPU decisions and the confirmation screen.
@@ -369,6 +464,11 @@ const PracticeCPU=(()=>{
   }
   function leave(s,id,zone='spent',fromBoard=false){
     const c=s.cards[id];
+    if(c.borrowed){
+      const owner=pod().seats[c.borrowed.seat];
+      if(fromBoard&&zone==='spent')trigger(s,c,'dies');
+      leave(owner,c.borrowed.id,zone,false);refresh(s);return;
+    }
     if(fromBoard&&zone==='spent')trigger(s,c,'dies');
     if(c.token){refresh(s);return}
     if(c.commander)s.command.push(id);else (s[zone]??=[]).push(id);
@@ -428,6 +528,10 @@ const PracticeCPU=(()=>{
     const field=s.field.filter(x=>!pay.ids.includes(x.cid));
     if(c.perm)field.push({...c,tapped:tappedOnEntry(c),ready:false});
     const next={...s,hand:s.hand.filter(id=>id!==c.cid),command:s.command.filter(id=>id!==c.cid),field,float:pay.left};
+    for(const a of c.rules?.ops||[]){
+      if(a.op==='mana')next.float+=a.n;
+      if(a.op==='treasure')for(let j=0;j<a.n;j++)field.push({cid:'T'+c.cid+'-'+j,colours:'WUBRG',yield:1});
+    }
     refresh(next);
     return next;
   }
@@ -440,7 +544,14 @@ const PracticeCPU=(()=>{
       if(c.trigger==='draw'&&!scheduled&&drawCount(c)>s.lib.length)continue;
       let score=0,aim;
       const role=special(c);
-      if(role==='revive'||role==='tutor'){
+      if(c.trigger==='rules'){
+        const ops=c.rules.ops;
+        const chosen=prepare(s,ops);if(!chosen)continue;
+        if(chosen.label)aim=chosen;
+        if(ops.some(x=>x.op==='draw'&&x.n>s.lib.length||x.op==='lose'&&x.n>=g.opponents[i]||
+          x.op==='borrow'&&pod().phase==='second'||x.op==='grow'&&!s.field.some(y=>y.creature)))continue;
+        score=chosen.lethal?1000:40+ops.length*6+c.mana*3;
+      }else if(role==='revive'||role==='tutor'){
         if(c.name==='Vampiric Tutor'&&g.opponents[i]<=2)continue;
         // Search choices are made when a tutor resolves, never by peeking at a draw.
         if(role==='revive'){
@@ -508,7 +619,7 @@ const PracticeCPU=(()=>{
           const first=branch.first||{...o,pay};
           let bonus=0;
           if(!level){
-            if(c.trigger==='draw')bonus+=18;
+            if(c.trigger==='draw'||c.rules?.ops.some(x=>['draw','scry','surveil','mana','treasure'].includes(x.op)))bonus+=18;
             if(c.yield&&!c.creature&&!tappedOnEntry(c))bonus+=8;
             if(wipe)bonus+=12;
             if(wipeReady&&!wipe&&c.creature&&!o.scheduled)continue;
@@ -592,16 +703,18 @@ const PracticeCPU=(()=>{
     }
   }
   function cleanup(s){
+    returnLoans(s);
     if(s.field.some(x=>/you have no maximum hand size/i.test(x.text)||['Reliquary Tower','Thought Vessel'].includes(x.name)))return;
-    while(s.hand.length>7){
+    while(s.hand.length>7)discardOne(s);
+  }
+  function discardOne(s){
       const lands=s.hand.filter(id=>s.cards[id].land).length;
       const keep=x=>x.land?(lands>1||s.field.filter(y=>y.land).length>=6?5:75):
         x.trigger==='skip'||x.ignored?0: value(x)+(instantAnswer(x)?45:0)+
         (x.roles.some(r=>s.strategy.includes(r))?20:0)-(x.mana>s.mana+3?12:0);
       const id=s.hand.reduce((a,b)=>keep(s.cards[a])<=keep(s.cards[b])?a:b);
       s.hand.splice(s.hand.indexOf(id),1);s.spent.push(id);
-      log(s.name+' discards '+s.cards[id].name+' at cleanup');
-    }
+      log(s.name+' discards '+s.cards[id].name);
   }
   // Only these two equipment profiles are automated. Do not interpret other
   // equipment text as an equip cost or as granted keywords.
@@ -724,7 +837,7 @@ const PracticeCPU=(()=>{
     const p=pod();
     while(p.cursor<p.seats.length&&!p.queue.length){
       const i=p.cursor,s=p.seats[i];
-      if(!E.live(i)||!rivals(i).length){p.cursor++;p.phase='start';continue}
+      if(!E.live(i)||!rivals(i).length){returnLoans(s);p.cursor++;p.phase='start';continue}
       switch(p.phase){
         case 'start':
           s.skipped=[];s.float=0;s.attacked=[];s.usedGear=[];s.landPlayed=false;
@@ -763,6 +876,7 @@ const PracticeCPU=(()=>{
   }
   function resolve(outcome){
     const p=pod(),e=p.queue.shift(),s=p.seats[e.i],c=s.cards[e.id];
+    if(outcome!=='skip'&&e.paid)s.field=s.field.filter(x=>!x.treasure||!e.paid.includes(x.cid));
     if(e.equip){
       const item=s.field.find(x=>x.cid===e.id),target=s.field.find(x=>x.cid===e.uid);
       if(outcome==='skip'){
@@ -799,12 +913,22 @@ const PracticeCPU=(()=>{
             x.safeUntil=stamp();
           }
         }
+        else if(c.trigger==='rules'){
+          if(!e.shield?.length)execute(s,c.rules.ops,c,e.aim);
+        }
         else if(role==='wipe')wipe(e.i,c,e);
         else if(role==='revive'||role==='tutor')retrieve(s,c,role,e.aim);
         else if(role==='tokens')simple(s,c.text);
         if(e.aim?.who&&!e.shield?.includes(e.aim.who-1)&&removal.includes(c.trigger)){
           const j=e.aim.who-1,id=e.aim.uid;
-          if(p.seats[j].field.some(x=>x.cid===id))E.remove(j,id,/^exile/i.test(c.text)?'exiled':/^return/i.test(c.text)?'hand':'spent');
+          const victim=p.seats[j].field.find(x=>x.cid===id);
+          if(victim&&legalTarget(c,victim)){
+            E.remove(j,id,/^exile/i.test(c.text)?'exiled':/^return/i.test(c.text)?'hand':'spent');
+            if(c.name==='Swords to Plowshares')g.opponents[j]+=Math.max(0,+victim.power||0);
+            if(c.name==="Nature's Claim")g.opponents[j]+=4;
+            const gifts={'Beast Within':'Beast','Generous Gift':'Elephant','Pongify':'Ape','Rapid Hybridization':'Frog Lizard'};
+            if(gifts[c.name])token(p.seats[j],'3/3',gifts[c.name]);
+          }
         }
         if(c.trigger==='draw'){
           const n=drawCount(c);

@@ -55,8 +55,13 @@ window.Practice=(()=>{
     if(cfg.cpu)Object.assign(edits,read('cpuProfile.'+d.id,{}));
     return d.list.map(c=>{
       const r=data[K(c)],card=E.classify(c,r,edits[K(c)]);
-      return cfg.cpu?PracticeCPU.analyse({...card,ignored:edits[K(c)]?.trigger==='skip'},r):card;
+      return cfg.cpu?PracticeCPU.analyse({...card,overridden:!!edits[K(c)]&&edits[K(c)].trigger!=='rules',ignored:edits[K(c)]?.trigger==='skip'},r):card;
     }).filter(c=>all||c.trigger!=='skip');
+  }
+  function support(c){
+    const label=PracticeRules.status(c);
+    const actions=c.rules?.ops.map(x=>x.op+(x.n?' × '+x.n:'')).join(', ');
+    return '<small>'+esc(label)+(actions?' · '+esc(actions):'')+'</small>';
   }
   function review(i){
     const d=lookup(cfg.seats[i].id),items=profile(d,true);
@@ -69,18 +74,19 @@ window.Practice=(()=>{
       <p>${items.filter(x=>x.trigger!=='skip').length} ${cfg.cpu?'playable cards':'recognised encounters'} · ${items.length} cards</p>
       ${refs?`<p>Offline CPU data · ${items.length-pending.length} / ${items.length} saved</p>
         <small>${pending.length?'Missing types or costs. Update online before travelling.':'Card types and costs saved on this device.'} Some abilities need manual resolution.</small>
-        ${pending.length?`<details><summary>Missing data (${pending.length})</summary><small>${esc(pending.map(c=>c.name).join(' · '))}</small></details>`:''}
+        <details><summary>CPU support by card</summary>${PracticeRules.labels.map(label=>'<p>'+label+' · '+items.filter(x=>PracticeRules.status(x)===label).length+'</p>').join('')}<small>Support describes saved effects. Check unusual costs and targeting manually.</small></details>
+      ${pending.length?`<details><summary>Missing data (${pending.length})</summary><small>${esc(pending.map(c=>c.name).join(' · '))}</small></details>`:''}
         ${ignored.length?`<details><summary>Skipped by CPU (${ignored.length})</summary><small>${esc(ignored.map(c=>c.name).join(' · '))}</small></details>`:''}`:''}
       ${d?`<small>Tap a card to change its role or cost. Edits apply to future games with this deck. ${missing&&!cfg.cpu?missing+' cards lack full rules or cost data. Download card data online for better matches.':''}</small>
       ${act('load:'+i,'Update card data','full')}`:''}
       <div class="rows">${items.map((c,j)=>({c,j})).sort((a,b)=>Number(a.c.trigger==='skip')-Number(b.c.trigger==='skip')).map(({c,j})=>
-        act('edit:'+i+':'+j,'<span>'+esc(c.name)+'<small>'+esc(c.kind)+' · '+c.mana+' mana</small></span>','deckrow')).join('')}</div>`);
+        act('edit:'+i+':'+j,'<span>'+esc(c.name)+'<small>'+esc(c.kind)+' · '+c.mana+' mana</small>'+(cfg.cpu?support(c):'')+'</span>','deckrow')).join('')}</div>`);
   }
   function edit(i,j){
     const d=lookup(cfg.seats[i].id),c=profile(d,true)[j];
     editing={d,i,c};
-    page(c.name,`<p class="rules">${esc(c.text||'No rules text saved.')}</p>
-      ${d?`<label>Encounter or trigger${select('Role',Object.entries({...E.categories,...(cfg.cpu?{tokens:'Create tokens',tutor:'Tutor',revive:'Reanimate',develop:'Permanent or land',ramp:'Ramp',draw:'Draw'}:{})}),c.trigger)}</label>
+    page(c.name,`${cfg.cpu?support(c):''}<p class="rules">${esc(c.text||'No rules text saved.')}</p>
+      ${d?`<label>Encounter or trigger${select('Role',Object.entries({...E.categories,...(cfg.cpu?{...(c.rules?.ops.length?{rules:'Automatic effects'}:{}),tokens:'Create tokens',tutor:'Tutor',revive:'Reanimate',develop:'Permanent or land',ramp:'Ramp',draw:'Draw'}:{})}),c.trigger)}</label>
       <label>Estimated mana<input type="number" id="vpMana" value="${c.mana}"></label>
       <div class="grid"><label>Power<input id="vpPower" value="${esc(c.power??'')}"></label><label>Toughness<input id="vpTough" value="${esc(c.toughness??'')}"></label></div>
       ${act('saveEdit','Save role','primary full')}${act('clearEdit','Restore automatic role','full')}`:''}
@@ -157,7 +163,7 @@ window.Practice=(()=>{
       <small>${c.creature?[c.tapped?'Tapped':'Untapped',c.goaded?'Goaded':s.cpu?'Creature':c.blockerOnly?'Blocker':'Attacker'].join(' · '):s.cpu?esc(c.type||c.kind)+(c.tapped?' · Tapped':' · Untapped'):'Ongoing effect'}</small>
       ${c.granted?'<small>Equipped · '+esc(c.granted)+'</small>':''}
       <p class="rules">${esc(c.text)}</p><div class="line">${c.creature?act('goad:'+i+':'+c.cid,c.goaded?'Ungoad':'Goad')+act('stats:'+i+':'+c.cid,'Edit P/T'):''}
-      ${act('take:'+i+':'+c.cid+':field','Steal','primary')}${act('remove:'+i+':'+c.cid,'Remove','danger')}</div></article>`).join('')||'<p>Nothing in play yet.</p>'}
+      ${c.borrowed?'Borrowed until cleanup':act('take:'+i+':'+c.cid+':field','Steal','primary')}${act('remove:'+i+':'+c.cid,'Remove','danger')}</div></article>`).join('')||'<p>Nothing in play yet.</p>'}
       <details><summary>Exiled · ${s.exiled?.length||0}</summary>${(s.exiled||[]).map(n=>'<p>'+esc(s.cards[n].name)+'</p>').join('')}</details>`);
   }
   function plans(){
@@ -207,6 +213,7 @@ window.Practice=(()=>{
     if(role==='revive')return p.seats[e.i].spent.includes(e.aim?.uid)?'Resolve returns the selected creature to the CPU battlefield.':'Target has left the graveyard.';
     if(role==='tutor')return 'The CPU searches and shuffles its library on resolution.';
     if(role==='tokens')return 'Resolve creates the tokens.';
+    if(c.trigger==='rules')return 'Resolve applies the listed effects automatically. Choose Handled manually if you already applied them.';
     if(e.aim?.who)return 'Resolve removes the targeted CPU permanent. Apply other effects manually.';
     if(c.trigger==='wipe')return 'Apply this wipe manually to all affected boards.';
     return 'Manage your own board and any additional effects manually.';
@@ -217,7 +224,7 @@ window.Practice=(()=>{
     const combat=s.cpu&&e.attack&&attacker?PracticeCPU.defend(attacker,PracticeCPU.boards()[e.defender]):null;
     page(e.equip?'Equip':e.attack?'Incoming attack':c.kind,`<small>${tag(e.i)} · ${esc(s.name)} · Turn ${g.turn}${s.cpu&&p.passing?' · '+(PracticeCPU.phaseNames[p.phase]||''):''}</small>
       <article>${/^https:\/\/cards\.scryfall\.io\//.test(art)?'<img src="'+esc(art)+'" alt="">':''}
-      <h2>${esc(c.name)}</h2>
+      <h2>${esc(c.name)}</h2>${s.cpu&&!e.attack?support(c):''}
       ${attacker?`<p>${esc(attacker.power??'?')}/${esc(attacker.toughness??'?')} attacking ${e.defender?esc(p.seats[e.defender-1].name):'you'}</p>`:''}
       ${e.target?'<p>Target · '+esc(e.target)+'</p>':''}
       <p class="rules">${esc(c.text)}</p></article>

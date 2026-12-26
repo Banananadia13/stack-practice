@@ -1,0 +1,65 @@
+'use strict';
+// Compile only complete clauses. The compact instructions contain no live
+// objects or code, so the same profile works after an offline restart.
+const PracticeRules=(()=>{
+  const labels=['Fully automated','Partially automated','Manual resolution','Unsupported','Missing data'];
+  const count={a:1,an:1,one:1,two:2,three:3,four:4,five:5,six:6,seven:7};
+  const number=x=>count[x.toLowerCase()]||Number(x);
+  function clause(line){
+    const t=line.trim().replace(/\.$/,'').replace(/^you /i,'');
+    let m=t.match(/^(draw|discard|mill) (a|one|two|three|four|five|six|seven|[1-9]) cards?$/i);
+    if(m)return {op:m[1].toLowerCase(),n:number(m[2])};
+    m=t.match(/^(scry|surveil) ([1-9])$/i);
+    if(m)return {op:m[1].toLowerCase(),n:+m[2]};
+    m=t.match(/^(gain|lose|each opponent loses) (one|two|three|four|five|six|seven|\d{1,2}) life$/i);
+    if(m)return {op:m[1].toLowerCase().startsWith('each')?'drain':m[1].toLowerCase(),n:number(m[2])};
+    m=t.match(/^create (a|one|two|three|four|five) (Treasure) tokens?$/i);
+    if(m)return {op:'treasure',n:number(m[1])};
+    m=t.match(/^create (a|an|one|two|three|four|five) (\d+)\/(\d+) (.+?) creature tokens?(?: with ([^.]+))?$/i);
+    if(m)return {op:'token',n:number(m[1]),pt:m[2]+'/'+m[3],name:m[4],keywords:m[5]||''};
+    m=t.match(/^put (a|one|two|three) \+1\/\+1 counters? on (each creature you control|target creature you control|target creature|this creature)$/i);
+    if(m)return {op:'grow',n:number(m[1]),target:m[2].startsWith('each')?'all':m[2].startsWith('this')?'self':'ally'};
+    m=t.match(/^return target (creature |artifact )?card from your graveyard to your hand$/i);
+    if(m)return {op:'recover',target:'grave',type:m[1]?.trim().toLowerCase()||''};
+    m=t.match(/^search your library for a basic land card, put it onto the battlefield( tapped)?, then shuffle$/i);
+    if(m)return {op:'basic',tapped:!!m[1]};
+    m=t.match(/^add ((?:\{C\}){1,5})$/i);
+    if(m)return {op:'mana',n:m[1].length/3};
+  }
+  function parse(text,name=''){
+    let t=(text||'').trim().replace(/’/g,"'").replace(/\s*\([^()]*\)\s*$/,'').trim();
+    if(!t)return;
+    if(name&&t.startsWith(name+' deals '))t=t.slice(name.length+1);
+    let m=t.match(/^deals (\d{1,2}) damage to (each opponent|any target|target opponent|target player)\.$/i);
+    if(m)return [{op:m[2]==='each opponent'?'burnAll':'burn',n:+m[1],target:m[2]==='each opponent'?null:'rival'}];
+    if(/^Gain control of target creature until end of turn\. Untap that creature\. It gains haste until end of turn\.$/i.test(t))return [{op:'borrow',target:'enemy'}];
+    const ops=t.split(/\.\s+|, then | and (?=you gain |you lose |you draw )/i).map(clause);
+    if(ops.every(Boolean)&&ops.filter(x=>x.target&&!['self','all'].includes(x.target)).length<=1)return ops;
+  }
+  function compile(c,r){
+    const lines=(r.text||'').split('\n').map(x=>x.trim()).filter(Boolean);
+    const profile={ops:[],hooks:[],actions:[],static:[],manual:[]};
+    if(!c.perm){
+      const ops=parse(r.text,c.name);
+      if(ops&&!ops.some(x=>x.target==='self'))profile.ops=ops;
+      else profile.manual=lines;
+    }else for(const line of lines){
+      if(/^(?:flying|vigilance|reach|lifelink|haste|trample|menace|deathtouch|defender|indestructible|double strike|first strike|hexproof|shroud)(?:, (?:flying|vigilance|reach|lifelink|haste|trample|menace|deathtouch|defender|indestructible|double strike|first strike|hexproof|shroud))*$/i.test(line))continue;
+      if(c.yield&&/^\{T\}: Add (?:\{[WUBRGC]\})+\.$/.test(line))continue;
+      profile.manual.push(line);
+    }
+    return profile;
+  }
+  function status(c){
+    if(c.partial)return labels[4];
+    if(c.ignored)return labels[3];
+    const p=c.rules;
+    if(!p)return labels[2];
+    if(c.trigger==='skip')return labels[3];
+    if(!p.manual.length&&!p.complex&&(c.perm||p.ops.length)&&!p.ops.some(x=>x.op==='borrow'))return labels[0];
+    if(p.ops.length||p.actions.length||p.hooks.length||p.static.length||c.creature||c.yield||
+      ['wipe','tokens','revive','tutor','ramp','draw','spell','noncreature','eis','answer','engine','artifact','permanent','creature'].includes(c.trigger))return labels[1];
+    return labels[2];
+  }
+  return {parse,compile,status,labels};
+})();

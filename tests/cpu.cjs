@@ -1,7 +1,7 @@
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
 const Table=require('../engine.js'),StackCombat=require('../combat-rules.js');
 const ctx=vm.createContext({Table,StackCombat,K:c=>c.name,autoDraw:true});
-vm.runInContext(['preloaded.js','practice-cards.js','practice-engine.js','practice-cpu.js'].map(f=>fs.readFileSync(__dirname+'/../'+f,'utf8')).join('\n')+';this.E=PracticeEngine;this.C=PracticeCPU;this.list=starterDecks;',ctx);
+vm.runInContext(['preloaded.js','practice-cards.js','practice-engine.js','practice-rules.js','practice-cpu.js'].map(f=>fs.readFileSync(__dirname+'/../'+f,'utf8')).join('\n')+';this.E=PracticeEngine;this.C=PracticeCPU;this.list=starterDecks;',ctx);
 const {E,C}=ctx;
 function card(name,r={},commander=false){return C.analyse(E.classify({name,commander},r),r)}
 function bot(cards){return C.init({name:'Bot',bracket:5,pressure:3},cards)}

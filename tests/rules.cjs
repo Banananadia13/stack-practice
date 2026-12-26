@@ -1,0 +1,55 @@
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const ctx=vm.createContext({Table:require('../engine'),StackCombat:require('../combat-rules'),K:c=>c.name,autoDraw:true});
+vm.runInContext(['practice-cards','practice-engine','practice-rules','practice-cpu'].map(f=>fs.readFileSync(__dirname+'/../'+f+'.js','utf8')).join('\n')+';this.C=PracticeCPU;this.R=PracticeRules;this.E=PracticeEngine',ctx);
+const {C,R,E}=ctx;
+function card(name,text='',type='Sorcery',extra={}){
+ const r={type,text,mv:1,costText:'{1}',...extra};
+ return C.analyse(E.classify({name},r),r);
+}
+const body=(name='Bear',text='')=>card(name,text,'Creature',{power:2,toughness:2});
+const land=card('Island','{T}: Add {U}.','Basic Land — Island',{mv:0,costText:''});
+const spell=t=>card('Spell',t);
+function seat(cards){
+ const s=C.init({name:'CPU',bracket:4,pressure:2},cards);
+ Object.assign(s,{hand:[],lib:[],attacked:[],skipped:[]});return s;
+}
+function start(...seats){
+ const g=ctx.g=ctx.Table.game({list:[]});g.turn=5;g.opponents=seats.map(()=>40);
+ return g.practice={cfg:{cpu:true},log:[],plans:[],queue:[],seats,cursor:0,phase:'main',passing:false};
+}
+function cast(s,id,outcome='resolve',aim){
+ const p=ctx.g.practice;
+ p.queue=[{i:p.seats.indexOf(s),id,aim}];E.resolve(outcome);
+}
+assert.equal(R.status(body()),'Fully automated');
+assert.equal(R.status(body('Test','Whenever the moon rises, draw a card.')),'Partially automated');
+assert.equal(R.status(card('Unknown','Some strange effect.','Enchantment')),'Manual resolution');
+assert.equal(R.status(spell('Take an extra turn after this one.')),'Unsupported');
+assert.equal(R.status(C.analyse(E.classify({name:'X'}))),'Missing data');
+assert(!R.parse('If you control an Island, draw three cards.'));
+{
+ const s=seat([spell('Draw two cards, then discard a card.'),land,body(),spell('Mill two cards.'),land,land]);
+ start(s);s.lib=[1,2,4,5];cast(s,0);assert.equal(s.hand.length,1);assert.equal(s.spent.length,2);
+ cast(s,3);assert.equal(s.spent.length,5);assert.equal(s.lib.length,0);
+}
+{
+ const s=seat([spell('Scry 2. Draw a card.'),body(),land,spell('Each opponent loses 3 life and you gain 3 life.'),spell('Create two Treasure tokens.')]);
+ start(s,seat([]));s.lib=[1,2];cast(s,0);assert.equal(s.hand[0],2);
+ cast(s,3);assert.equal(ctx.g.life,37);assert.equal(ctx.g.opponents.join(','),'43,37');
+ cast(s,4);assert.equal(s.mana,2);s.hand=[];ctx.g.practice.queue=[{i:0,id:1,paid:[s.field[0].cid]}];E.resolve('resolve');assert.equal(s.mana,1);
+}
+{
+ const s=seat([body(),spell('Put two +1/+1 counters on target creature.'),spell('Return target creature card from your graveyard to your hand.')]);
+ start(s);cast(s,0);cast(s,1);assert.equal(s.field[0].power,4);
+ E.remove(0,0);cast(s,2);assert.equal(s.hand[0],0);
+}
+{
+ const steal=spell('Gain control of target creature until end of turn. Untap that creature. It gains haste until end of turn.');
+ const s=seat([steal]),b=seat([body()]);const p=start(s,b);cast(b,0);cast(s,0);
+ assert.equal(b.field.length,0);assert.equal(s.field.length,1);
+ p.phase='cleanup';p.passing=true;C.advance();assert.equal(b.field.length,1);assert.equal(s.field.length,0);
+}
+{
+ const s=seat([spell('Draw two cards.'),land,land]);start(s);s.lib=[1,2];cast(s,0,'counter');assert.equal(s.lib.length,2);
+}
+console.log('Offline support levels, ordered spell effects, counters, drain, resources and temporary control passed');

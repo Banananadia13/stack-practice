@@ -163,7 +163,7 @@ const PracticeEngine=(()=>{
     if(!c)return;
     const field=s.field.find(x=>x.cid===id);
     if(zone==='field'){
-      if(!field)return;
+      if(!field||field.borrowed)return;
       if(s.cpu)PracticeCPU.detach(s,id);
       s.field=s.field.filter(x=>x!==field);
       p.queue=p.queue.filter(e=>!(e.attack&&e.i===i&&e.id===id));
