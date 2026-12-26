@@ -72,3 +72,19 @@ console.log('Offline support levels, ordered spell effects, counters, drain, res
  const p=start(s);cast(s,0);cast(s,1);assert(p.log.some(x=>x.includes('limit reached')));
 }
 console.log('Landfall, nested triggers, death, cast, counter, draw and trigger limits passed');
+for(const outcome of ['resolve','skip','counter']){
+ const rock=card('Mind Stone','{T}: Add {C}.\n{1}, {T}, Sacrifice this artifact: Draw a card.','Artifact');
+ const s=seat([rock,land,body()]);const p=start(s);cast(s,0);cast(s,1);s.lib=[2];
+ p.passing=true;p.phase='second';C.advance();assert(p.queue[0].activate);
+ ctx.g=JSON.parse(JSON.stringify(ctx.g));E.resolve(outcome);
+ const bot=ctx.g.practice.seats[0];assert.equal(bot.hand.length,outcome==='resolve'?1:0);
+ assert.equal(bot.field.length,outcome==='skip'?2:1);assert.equal(bot.mana,outcome==='skip'?2:0);
+ assert.equal(bot.spent.length,outcome==='skip'?0:1);
+}
+{
+ const s=seat([body('Reader','{T}: Draw a card.'),land]);const p=start(s);cast(s,0);s.lib=[1];
+ p.passing=true;p.phase='second';C.advance();assert.equal(p.queue.length,0);
+ s.field[0].ready=true;p.cursor=0;p.phase='second';C.advance();
+ assert(p.queue[0].activate);E.remove(0,0);E.resolve('resolve');assert.equal(s.hand.length,1);
+}
+console.log('Activated costs, summoning sickness, offline resume, removal, counter and refund passed');

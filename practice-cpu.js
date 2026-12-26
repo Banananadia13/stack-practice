@@ -430,7 +430,7 @@ const PracticeCPU=(()=>{
     s.skipped=[];s.casts={};s.mana=0;s.float=0;s.cpu=true;
     return s;
   }
-  const sources=s=>s.field.filter(c=>c.yield&&!c.tapped&&(!c.creature||c.ready||/\bhaste\b/i.test(c.text)));
+  const sources=s=>s.field.filter(c=>c.yield&&!c.pendingSacrifice&&!c.tapped&&(!c.creature||c.ready||/\bhaste\b/i.test(c.text)));
   function refresh(s){s.mana=s.float+sources(s).reduce((a,c)=>a+c.yield,0)}
   function cost(s,c){return c.mana+(s.command.includes(c.cid)?2*(s.casts[c.cid]||0):0)}
   // One free redraw. Assess actual colours and early plays, including the commander.
@@ -762,6 +762,56 @@ const PracticeCPU=(()=>{
       delete item.equipped;
     }
   }
+  function activate(i,s){
+    if((s.activated||[]).length>=12)return;
+    const choices=[];
+    for(const x of s.field){
+      if(s.activated?.includes(x.cid))continue;
+      for(const a of x.rules?.actions||[]){
+        if(a.tap&&(x.tapped||x.creature&&!x.ready&&!has(x,'haste')))continue;
+        if(a.life>=g.opponents[i])continue;
+        const before=pod().phase==='main';
+        if(before&&!a.ops.some(y=>['grow','burn','burnAll','drain','treasure'].includes(y.op)))continue;
+        if(a.ops.some(y=>y.op==='draw'&&y.n>s.lib.length))continue;
+        if(a.sac&&x.yield&&s.field.filter(y=>y.yield).length<4&&s.hand.length>1)continue;
+        const aim=prepare(s,a.ops);if(!aim)continue;
+        const pay=payment({...s,field:s.field.filter(y=>y!==x)},{...a,cid:x.cid});
+        if(!pay)continue;
+        const score=(aim.lethal?1000:0)+a.ops.reduce((n,y)=>n+(y.op==='draw'?30:12)*(y.n||1),0)
+          -(a.sac&&x.creature?value(x):0);
+        if(score>0)choices.push({score,x,a,aim,pay});
+      }
+    }
+    if(!choices.length)return;
+    const {x,a,aim,pay}=choices.sort((a,b)=>b.score-a.score)[0];
+    (s.activated??=[]).push(x.cid);
+    const e={i,id:x.cid,activate:a,aim,target:aim.label,prev:s.float,paid:pay.ids,wasTapped:!!x.tapped};
+    s.float=pay.left;
+    for(const y of s.field)if(pay.ids.includes(y.cid))y.tapped=true;
+    if(a.tap)x.tapped=true;
+    g.opponents[i]-=a.life;
+    // Reserve a sacrifice while the user can still undo the offer. Commit
+    // it even when the ability is countered. Never move the source twice.
+    if(a.sac)x.pendingSacrifice=true;
+    refresh(s);pod().queue.unshift(e);log(s.name+' activates '+x.name);
+    return true;
+  }
+  function resolveAbility(s,c,e,outcome){
+    const x=s.field.find(y=>y.cid===c.cid),a=e.activate;
+    if(x)delete x.pendingSacrifice;
+    if(outcome==='skip'){
+      s.float=e.prev;g.opponents[e.i]+=a.life;
+      if(x)x.tapped=e.wasTapped;
+      for(const y of s.field)if(e.paid.includes(y.cid))y.tapped=false;
+      return;
+    }
+    if(a.sac&&x){
+      E.remove(e.i,c.cid);
+      emit(s,'sacrifice',x);
+      if(/Artifact/.test(x.type))emit(s,'sacrificeArtifact',x);
+    }
+    if(outcome==='resolve')execute(s,a.ops,x||c,e.aim);
+  }
   function equip(i,s){
     for(const item of s.field){
       if(!boots(item)||item.equipped!=null||s.usedGear?.includes(item.cid))continue;
@@ -876,7 +926,7 @@ const PracticeCPU=(()=>{
       if(!E.live(i)||!rivals(i).length){returnLoans(s);p.cursor++;p.phase='start';continue}
       switch(p.phase){
         case 'start':
-          s.skipped=[];s.float=0;s.attacked=[];s.usedGear=[];s.landPlayed=false;
+          s.skipped=[];s.float=0;s.attacked=[];s.usedGear=[];s.activated=[];s.landPlayed=false;
           for(const c of s.field){c.tapped=false;c.ready=true}
           refresh(s);p.phase='upkeep';break;
         case 'upkeep':timed(s,'upkeep');p.phase='draw';break;
@@ -886,6 +936,7 @@ const PracticeCPU=(()=>{
           if(!E.live(i))continue;
           const action=choose(i);
           if(action){offer(i,action);return}
+          if(activate(i,s))return;
           if(p.phase==='main'&&equip(i,s))return;
           s.float=0;refresh(s);p.phase=p.phase==='main'?'begin':'end';break;
         }
@@ -918,7 +969,8 @@ const PracticeCPU=(()=>{
       for(const x of spent){emit(s,'sacrifice',x);emit(s,'sacrificeArtifact',x)}
       if(!e.equip&&!e.activate)emit(s,'cast',c);
     }
-    if(e.equip){
+    if(e.activate)resolveAbility(s,c,e,outcome);
+    else if(e.equip){
       const item=s.field.find(x=>x.cid===e.id),target=s.field.find(x=>x.cid===e.uid);
       if(outcome==='skip'){
         s.float=e.prev;

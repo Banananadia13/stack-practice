@@ -58,6 +58,27 @@ const PracticeRules=(()=>{
       if(Object.hasOwn(event,first))return {on:event[first],ops};
     }
   }
+  function activation(line,c){
+    const pos=line.indexOf(': ');
+    if(pos<0)return;
+    const ops=parse(line.slice(pos+2),c.name);
+    if(!ops||ops.some(a=>a.op==='mana'||a.op==='borrow'))return;
+    let tap=false,sac=false,mana=0,life=0;
+    const pips=[];
+    for(const cost of line.slice(0,pos).split(', ')){
+      if(cost==='{T}')tap=true;
+      else if(cost.startsWith('Sacrifice ')&&[c.name,'this artifact','this creature','this land','this enchantment','this permanent'].includes(cost.slice(10)))sac=true;
+      else if(/^Pay [1-9] life$/.test(cost))life=+cost[4];
+      else if(/^(?:\{(?:\d+|[WUBRGC])\})+$/.test(cost)){
+        for(const m of cost.matchAll(/\{([^}]+)\}/g)){
+          if(/^\d+$/.test(m[1]))mana+=Number(m[1]);
+          else{mana++;pips.push(m[1])}
+        }
+      }else return;
+    }
+    if(!tap&&!sac||sac&&ops.some(a=>a.target==='self'))return;
+    return {tap,sac,mana,life,pips,ops,line};
+  }
   function compile(c,r){
     const lines=(r.text||'').split('\n').map(x=>x.trim()).filter(Boolean);
     const profile={ops:[],hooks:[],actions:[],static:[],manual:[]};
@@ -68,6 +89,8 @@ const PracticeRules=(()=>{
     }else for(const line of lines){
       if(/^(?:flying|vigilance|reach|lifelink|haste|trample|menace|deathtouch|defender|indestructible|double strike|first strike|hexproof|shroud)(?:, (?:flying|vigilance|reach|lifelink|haste|trample|menace|deathtouch|defender|indestructible|double strike|first strike|hexproof|shroud))*$/i.test(line))continue;
       if(c.yield&&/^\{T\}: Add (?:\{[WUBRGC]\})+\.$/.test(line))continue;
+      const action=activation(line,c);
+      if(action){profile.actions.push(action);continue}
       const event=hook(line,c);
       if(event){profile.hooks.push(event);continue}
       profile.manual.push(line);

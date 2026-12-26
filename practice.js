@@ -61,7 +61,7 @@ window.Practice=(()=>{
   function support(c){
     const label=PracticeRules.status(c);
     const describe=ops=>ops.map(x=>x.op+(x.n?' × '+x.n:'')).join(', ');
-    const actions=c.rules?[describe(c.rules.ops),...c.rules.hooks.map(h=>h.on+' → '+describe(h.ops))].filter(Boolean).join(' / '):'';
+    const actions=c.rules?[describe(c.rules.ops),...c.rules.hooks.map(h=>h.on+' → '+describe(h.ops)),...c.rules.actions.map(a=>'activate → '+describe(a.ops))].filter(Boolean).join(' / '):'';
     return '<small>'+esc(label)+(actions?' · '+esc(actions):'')+'</small>';
   }
   function review(i){
@@ -203,6 +203,7 @@ window.Practice=(()=>{
   }
   function guidance(e,c){
     const cpu=PracticeCPU,p=game(),role=cpu.special(c);
+    if(e.activate)return 'Resolve applies this ability. Countered still pays the costs. Not applicable refunds the payment.';
     if(e.equip)return 'Resolve to attach the equipment and grant haste plus shroud or hexproof. The equipment stays in play if the ability is countered.';
     if(e.reply)return 'Resolve this response first. Pending · '+p.queue.slice(1).map(x=>esc(p.seats[x.i].cards[x.id].name)).join(' → ');
     if(e.attack)return 'Use the preview or handle combat manually.';
@@ -223,17 +224,17 @@ window.Practice=(()=>{
     const p=game(),e=p.queue[0],c=current(),s=p.seats[e.i],art=data[c.ref]?.faces?.[0];
     const attacker=e.attack&&s.field.find(x=>x.cid===e.id);
     const combat=s.cpu&&e.attack&&attacker?PracticeCPU.defend(attacker,PracticeCPU.boards()[e.defender]):null;
-    page(e.equip?'Equip':e.attack?'Incoming attack':c.kind,`<small>${tag(e.i)} · ${esc(s.name)} · Turn ${g.turn}${s.cpu&&p.passing?' · '+(PracticeCPU.phaseNames[p.phase]||''):''}</small>
+    page(e.activate?'Activated ability':e.equip?'Equip':e.attack?'Incoming attack':c.kind,`<small>${tag(e.i)} · ${esc(s.name)} · Turn ${g.turn}${s.cpu&&p.passing?' · '+(PracticeCPU.phaseNames[p.phase]||''):''}</small>
       <article>${/^https:\/\/cards\.scryfall\.io\//.test(art)?'<img src="'+esc(art)+'" alt="">':''}
       <h2>${esc(c.name)}</h2>${s.cpu&&!e.attack?support(c):''}
       ${attacker?`<p>${esc(attacker.power??'?')}/${esc(attacker.toughness??'?')} attacking ${e.defender?esc(p.seats[e.defender-1].name):'you'}</p>`:''}
       ${e.target?'<p>Target · '+esc(e.target)+'</p>':''}
-      <p class="rules">${esc(c.text)}</p></article>
+      <p class="rules">${esc(e.activate?.line||c.text)}</p></article>
       ${combat?prediction(combat)+act('result:auto','Apply combat preview','primary full'):''}
       <small>${s.cpu?guidance(e,c):'Resolve effects on your board manually.'} Respond returns to your cards and keeps this event pending.</small>
       ${act('back','Respond on my board','primary full')}
       <div class="grid">${e.attack?act('result:damage','Deal full damage')+act('result:destroy','Attacker dies')+act('result:handled','Handled manually'):act('result:resolve','Resolve')+act('result:counter','Countered')+act('result:skip','Not applicable')}
-      ${s.cpu&&!e.attack&&!c.perm&&!e.reply?act('result:handled','Handled manually'):''}
+      ${s.cpu&&!e.attack&&(!c.perm||e.activate)&&!e.reply?act('result:handled','Handled manually'):''}
       ${act('seat:'+e.i,'View opponent')}</div>`);
   }
   function after(){
