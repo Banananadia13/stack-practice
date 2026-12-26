@@ -40,7 +40,12 @@ const PracticeCPU=(()=>{
   }
   // Combat uses the same preview for CPU decisions and the confirmation screen.
   const protectedNow=c=>c.safeUntil===stamp();
-  const has=(c,k)=>k==='indestructible'&&protectedNow(c)||new RegExp('\\b'+k+'\\b','i').test(c.text||c.keywords||'');
+  const patterns=new Map();
+  function has(c,k){
+    if(k==='indestructible'&&protectedNow(c))return true;
+    if(!patterns.has(k))patterns.set(k,new RegExp('\\b(?:'+k+')\\b','i'));
+    return patterns.get(k).test(c.text||c.keywords||'');
+  }
   function mine(id){
     const c=g.cards[id],r=info(id),a=entry(id),pt=(a.pt||'').split('/');
     const delta=(c.counters?.['+1/+1']||0)-(c.counters?.['−1/−1']||0);
@@ -49,8 +54,8 @@ const PracticeCPU=(()=>{
       tapped:c.tapped,blocked:c.blocked,commander:a.commander,land:/Land/.test(r.type)};
   }
   const stamp=()=>g.turn+'-'+(pod().passing?pod().cursor:'you');
-  function ready(a,b){
-    return b.creature&&!b.tapped&&b.blocked!==stamp()&&!/can['’]t block/i.test(b.text)&&
+  function ready(a,b,future=false){
+    return b.creature&&!b.tapped&&(future||b.blocked!==stamp())&&!/can['’]t block/i.test(b.text)&&
       !/can['’]t be blocked/i.test(a.text)&&(!has(a,'flying')||has(b,'flying|reach'));
   }
   function fight(a,blocks){
@@ -81,14 +86,33 @@ const PracticeCPU=(()=>{
     }
     return {loss,gain,heal,dies:atk.dead,killed:def.filter(x=>x.dead).map(x=>x.x.cid),blocks};
   }
+  function damageTo(a,k){
+    if(!a.commander||k==null)return -Infinity;
+    if(a.op)return pod().seats[a.op-1]?.dealt?.[a.cid]?.[k]||0;
+    return k?pod().seats[k-1].damage:0;
+  }
   function defend(a,b){
-    const legal=b.field.filter(x=>ready(a,x)).sort((x,y)=>value(x)-value(y));
+    const prior=damageTo(a,b.k);
+    const legal=b.field.filter(x=>ready(a,x,b.future)).sort((x,y)=>value(x)-value(y));
+    // No more than two identical tokens can participate in a block.
+    // Keep the other copies available for subsequent attackers.
+    if(legal.length>2){
+      const counts=new Map();
+      for(let i=legal.length-1;i>=0;i--){
+        const x=legal[i];
+        if(!x.token||x.commander)continue;
+        const key=JSON.stringify([x.name,x.power,x.toughness,x.text,x.keywords,x.safeUntil]);
+        const count=counts.get(key)||0;
+        if(count>=2)legal.splice(i,1);
+        else counts.set(key,count+1);
+      }
+    }
     let best=fight(a,[]),score=0;
     const full=best.loss;
     function test(blocks){
       const f=fight(a,blocks);
       const saved=full-f.loss+f.heal;
-      const n=(full>=b.life&&f.loss-f.heal<b.life?1000:0)+saved*(b.life<12?12:5)+(f.dies?value(a):0)
+      const n=((full>=b.life||prior+full>=21)&&f.loss-f.heal<b.life&&prior+f.loss<21?1000:0)+saved*(b.life<12?12:5)+(f.dies?value(a):0)
         -blocks.reduce((v,x)=>v+(f.killed.includes(x.cid)?value(x):1),0);
       if(n>score){best=f;score=n}
     }
@@ -270,8 +294,7 @@ const PracticeCPU=(()=>{
     s.strategy=Object.keys(weights).sort((a,b)=>weights[b]-weights[a]).slice(0,2);
     s.command=s.hand.filter(id=>s.cards[id].commander);
     s.hand=s.hand.filter(id=>!s.command.includes(id));
-    const count=s.hand.filter(id=>s.cards[id].land).length;
-    if(count<2||count>5){
+    if(!keepOpening(s)){
       s.lib=Table.shuffle(s.lib.concat(s.hand));s.hand=s.lib.splice(0,7);s.mulligan=true;
     }
     s.skipped=[];s.casts={};s.mana=0;s.float=0;s.cpu=true;
@@ -280,24 +303,59 @@ const PracticeCPU=(()=>{
   const sources=s=>s.field.filter(c=>c.yield&&!c.tapped&&(!c.creature||c.ready||/\bhaste\b/i.test(c.text)));
   function refresh(s){s.mana=s.float+sources(s).reduce((a,c)=>a+c.yield,0)}
   function cost(s,c){return c.mana+(s.command.includes(c.cid)?2*(s.casts[c.cid]||0):0)}
-  // Reserve narrow sources for matching pips first. Excess production pays generic costs this phase.
+  // One free redraw. Assess actual colours and early plays, including the commander.
+  function keepOpening(s){
+    const cards=s.hand.map(id=>s.cards[id]),lands=cards.filter(x=>x.land);
+    if(lands.length<2||lands.length>5)return false;
+    const early=cards.concat(s.command.map(id=>s.cards[id])).filter(x=>!x.land&&x.trigger!=='skip'&&x.mana<=3);
+    if(!early.length)return lands.length>=3&&lands.length<=4;
+    const test={...s,field:lands,float:0,casts:{}};
+    refresh(test);
+    return early.some(x=>payment(test,x));
+  }
+  const instantAnswer=c=>!c.ignored&&!c.perm&&!/Sorcery/.test(c.type)&&
+    ['spell','noncreature','eis','answer',...removal].includes(c.trigger);
+  // Spend surplus colours first. Backtrack on competing coloured requirements.
   function payment(s,c){
-    let need=cost(s,c),pool=sources(s).sort((a,b)=>a.colours.length-b.colours.length||a.yield-b.yield);
+    const need=cost(s,c);
     if(need>s.mana)return;
-    const ids=[],pips=c.pips.slice(0,need),available=p=>pool.filter(x=>x.colours.includes(p)).length;
+    const pool=sources(s),pips=c.pips.slice(0,need);
+    const demand={};
+    for(const id of s.hand){
+      const x=s.cards[id];
+      if(!x||x.cid===c.cid||x.ignored||x.trigger==='skip')continue;
+      for(const p of x.pips||[])demand[p]=(demand[p]||0)+(instantAnswer(x)?8:1);
+    }
+    const priority=x=>x.colours.length+Number(x.creature)*4+
+      Array.from(x.colours).reduce((n,p)=>n+(demand[p]||0),0);
+    pool.sort((a,b)=>priority(a)-priority(b)||a.yield-b.yield);
+    const available=p=>pool.filter(x=>x.colours.includes(p)).length;
     pips.sort((a,b)=>available(a)-available(b));
-    let extra=s.float;
-    while(pips.length){
-      const pip=pips.shift(),idx=pool.findIndex(x=>x.colours.includes(pip));
-      if(idx<0)return;
-      const [x]=pool.splice(idx,1);ids.push(x.cid);need--;
-      for(let j=1;j<x.yield;j++){
-        const k=pips.indexOf(pip);
-        if(k<0)extra++;else{pips.splice(k,1);need--}
+    const used=new Set();
+    let budget=256;
+    function assign(left,paid){
+      if(--budget<0)return;
+      if(!left.length){
+        const ids=[...used];
+        for(const x of pool){
+          if(paid>=need)break;
+          if(!used.has(x.cid)){ids.push(x.cid);paid+=x.yield}
+        }
+        return paid>=need?{ids,left:paid-need}:undefined;
+      }
+      const [pip,...rest]=left,seen=new Set();
+      for(const x of pool){
+        const key=x.colours+x.yield;
+        if(used.has(x.cid)||!x.colours.includes(pip)||seen.has(key))continue;
+        seen.add(key);used.add(x.cid);
+        const next=rest.slice();
+        for(let n=1;n<x.yield&&next.includes(pip);n++)next.splice(next.indexOf(pip),1);
+        const result=assign(next,paid+x.yield);
+        used.delete(x.cid);
+        if(result)return result;
       }
     }
-    while(extra<need&&pool.length){const x=pool.shift();ids.push(x.cid);extra+=x.yield}
-    if(extra>=need)return {ids,left:extra-need};
+    return assign(pips,s.float);
   }
   function draw(s){
     if(s.lib.length)s.hand.push(s.lib.shift());
@@ -319,7 +377,10 @@ const PracticeCPU=(()=>{
     const own=g.board.map(mine);
     return [own,...pod().seats.map(s=>s.field)].map((field,k)=>({
       k,field,life:k?g.opponents[k-1]:g.life,alive:k?E.live(k-1):g.life>0,
-      threat:field.reduce((sum,c)=>sum+value(c),0)
+      threat:field.reduce((sum,c)=>sum+value(c)+(c.yield||0)*3+
+        (c.creature&&!c.tapped?Math.max(0,+c.power||0)*2:0),0)+
+        Math.min(16,(k?pod().seats[k-1].hand:g.hand).length*2)+
+        Math.min(10,(k?pod().seats[k-1].spent:g.grave).length)
     }));
   }
   function value(c){
@@ -327,19 +388,42 @@ const PracticeCPU=(()=>{
       (c.commander?28:0)+(/whenever|draw a card|at the beginning/i.test(c.text)?22:0);
   }
   function rivals(i){return boards().filter(b=>b.alive&&b.k!==i+1).sort((a,b)=>b.threat-a.threat)}
+  function legalTarget(c,x){
+    if(x.land||protectedNow(x)&&x.hexproof||/\b(hexproof|shroud)\b/i.test(x.text))return false;
+    if(/destroy/i.test(c.text)&&has(x,'indestructible'))return false;
+    if(c.trigger==='creature'&&!x.creature||c.trigger==='artifact'&&!/Artifact/.test(x.type))return false;
+    if(c.trigger==='engine'){
+      if(!/Artifact|Enchantment/.test(x.type))return false;
+      if(/target artifact\b(?! or enchantment)/i.test(c.text)&&!/Artifact/.test(x.type))return false;
+      if(/target enchantment\b(?! or artifact)/i.test(c.text)&&!/Enchantment/.test(x.type))return false;
+    }
+    if(/target tapped creature/i.test(c.text)&&!x.tapped||/target attacking creature/i.test(c.text))return false;
+    if(/target nonartifact creature/i.test(c.text)&&/Artifact/.test(x.type))return false;
+    return true;
+  }
   function target(i,c){
-    const choices=[];
-    for(const b of rivals(i))for(const x of b.field){
-      if(x.land||protectedNow(x)&&x.hexproof||/\b(hexproof|shroud)\b/i.test(x.text)||(/destroy/i.test(c.text)&&has(x,'indestructible')))continue;
-      if(c.trigger==='creature'&&!x.creature||c.trigger==='engine'&&!/Artifact|Enchantment/.test(x.type)||c.trigger==='artifact'&&!/Artifact/.test(x.type))continue;
-      choices.push({who:b.k,uid:x.cid,label:x.name+' · '+(b.k?'P'+(b.k+1):'you'),score:value(x)+Math.min(24,b.threat/8)});
+    const choices=[],me=boards()[i+1];
+    for(const b of rivals(i)){
+      const danger=incoming(b,me);
+      for(const x of b.field){
+        if(!legalTarget(c,x))continue;
+        const urgent=danger.lethal&&danger.hit.has(x.cid);
+        const score=value(x)+Math.min(24,b.threat/8)+(urgent?300:0)+
+          (x.commander?Math.max(0,damageTo(x,me.k)):0)+
+          (/^exile/i.test(c.text)&&has(x,'indestructible')?16:0);
+        choices.push({who:b.k,uid:x.cid,label:x.name+' · '+(b.k?'P'+(b.k+1):'you'),score});
+      }
     }
     return choices.sort((a,b)=>b.score-a.score)[0];
   }
   const threshold=s=>[0,80,60,40][s.pressure]-4*(s.bracket-3);
   function choose(i){
     const s=pod().seats[i],options=[],hand=s.hand.concat(s.command).map(id=>s.cards[id]);
-    const reserve=s.bracket>=3&&hand.some(c=>['spell','noncreature','eis','answer'].includes(c.trigger)&&payment(s,c));
+    const planned=pod().plans.some(x=>x.turn===g.turn&&x.i===i&&!s.skipped.includes(x.id)&&hand.some(c=>c.cid===x.id));
+    // Avoid wiping away a winning attack or tapping its attackers for mana.
+    if(!planned&&pod().passing&&s.field.some(x=>x.creature)&&
+       hand.some(x=>!x.land&&x.trigger!=='skip'&&cost(s,x)<=s.mana)&&planAttack(i,s)?.score>=10000)return;
+    const reserve=s.bracket>=3&&hand.filter(c=>instantAnswer(c)&&payment(s,c));
     for(const c of hand){
       if(c.land||s.skipped.includes(c.cid)||c.trigger==='skip'&&!special(c)||c.ignored)continue;
       const pay=payment(s,c);if(!pay)continue;
@@ -373,7 +457,12 @@ const PracticeCPU=(()=>{
           if(follow.length)score+=Math.min(18,Math.max(...follow.map(x=>cost(s,x)*4)));
           if(c.yield&&!c.creature&&hand.some(x=>x!==c&&cost(s,x)>remaining&&cost(s,x)<=remaining+c.yield))score+=20;
         }
-        if(reserve&&s.mana-cost(s,c)<2)score-=(s.bracket-2)*12;
+        if(reserve.length){
+          const after={...s,float:0,field:s.field.filter(x=>!pay.ids.includes(x.cid))};
+          if(c.yield&&!c.creature&&!/enters .*tapped/i.test(c.text)&&c.name!=='Worn Powerstone')after.field.push(c);
+          refresh(after);
+          if(!reserve.some(x=>payment(after,x)))score-=(s.bracket-2)*12;
+        }
       }else continue;
       if(pod().plans.some(x=>x.turn===g.turn&&x.i===i&&x.id===c.cid))score+=500;
       if(score>0)options.push({c,aim,pay,score:score+Math.random()*(5-s.bracket)*9});
@@ -403,6 +492,7 @@ const PracticeCPU=(()=>{
         c.trigger==='spell'&&['eis','noncreature','win'].includes(trigger)||
         c.trigger==='noncreature'&&trigger==='eis').sort((a,b)=>a.mana-b.mana);
       for(const c of options){
+        if(card!=null&&removal.includes(c.trigger)&&!legalTarget(c,mine(card)))continue;
         const pay=payment(s,c);if(!pay)continue;
         offer(i,{c,pay,aim:{label:label||E.triggers[trigger],who:0}},true);return true;
       }
@@ -414,31 +504,103 @@ const PracticeCPU=(()=>{
     draw(s);refresh(s);
     if(!E.live(i))return;
     const hand=s.hand.map(n=>s.cards[n]);
-    const missing=hand.flatMap(c=>c.pips).filter(p=>!sources(s).some(x=>x.colours.includes(p)));
+    const goals=hand.concat(s.command.map(id=>s.cards[id])).filter(c=>!c.land&&!c.ignored&&c.trigger!=='skip');
+    const missing=goals.flatMap(c=>c.pips.filter((p,j)=>c.pips.indexOf(p)===j&&
+      c.pips.filter(t=>t===p).length>sources(s).filter(x=>x.colours.includes(p)).length));
     const rank=c=>c.yield*10+missing.filter(p=>c.colours.includes(p)).length*5-(/enters .*tapped/i.test(c.text)?4:0);
     const land=hand.filter(c=>c.land&&!c.ignored).sort((a,b)=>rank(b)-rank(a))[0];
     if(land){
       s.hand.splice(s.hand.indexOf(land.cid),1);place(s,land);log(s.name+' plays '+land.name);
     }else log(s.name+' · no land to play');
   }
-  function attack(i,s){
-    for(const c of s.field){
-      if(!c.creature||s.attacked.includes(c.cid)||!StackCombat.canAttack(c,g.turn))continue;
-      let targets=rivals(i);
-      if(c.goaded&&targets.some(b=>b.k))targets=targets.filter(b=>b.k);
-      const power=+c.power||0;
-      const rank=b=>{
-        const f=defend(c,b);
-        const lethal=f.loss-f.heal>=b.life||c.commander&&(s.dealt?.[c.cid]?.[b.k]||0)+f.loss>=21;
-        return (lethal?500:0)+Math.min(28,b.threat/6)+f.loss*5+s.pressure*6+(f.killed.length*14)-(f.dies?value(c)+30:0);
-      };
-      const b=targets.sort((a,b)=>rank(b)-rank(a))[0];
-      if(!b||!c.goaded&&(!power||rank(b)<=0||c.yield&&power<2&&b.life>power))continue;
-      s.attacked.push(c.cid);if(!StackCombat.keyword(c,'vigilance'))c.tapped=true;
-      refresh(s);pod().queue.push({i,id:c.cid,attack:true,defender:b.k});
-      log(s.name+' attacks '+(b.k?'P'+(b.k+1):'you')+' with '+c.name);
-      return true;
+  // Forecast with public information only. Use the same block choices as the
+  // preview, consuming each blocker once without touching the live battlefield.
+  function forecast(army,b){
+    const copy={...b},hit=new Set(),line=[];
+    let gain=0,loss=0,lethal=false;
+    for(const a of army){
+      const f=defend(a,copy);
+      line.push({a,f});
+      if(f.loss)hit.add(a.cid);
+      gain+=f.gain;loss+=f.loss-f.heal;copy.life=b.life-loss;
+      if(copy.life<=0||damageTo(a,b.k)+f.loss>=21){lethal=true;break}
+      if(f.blocks.length)copy.field=copy.field.filter(x=>!f.blocks.includes(x));
     }
+    return {line,hit,loss,gain,lethal};
+  }
+  const strength=a=>(+a.power||0)*(has(a,'double strike')?2:1);
+  function incoming(b,me){
+    // Assume a normal untap before the rival's next attack.
+    const army=b.field.filter(a=>a.creature&&+a.power>0&&!has(a,'defender')&&
+      !/can(?:not|['’]t) attack/i.test(a.text));
+    if(army.reduce((sum,a)=>sum+strength(a),0)<me.life&&
+       !army.some(a=>damageTo(a,me.k)+strength(a)>=21))return {lethal:false,hit:new Set()};
+    return forecast(army.sort((x,y)=>strength(y)-strength(x)),{...me,future:true});
+  }
+  function planAttack(i,s){
+    const all=boards(),me=all[i+1],others=all.filter(b=>b.alive&&b!==me);
+    const army=s.field.filter(c=>c.creature&&!s.attacked?.includes(c.cid)&&StackCombat.canAttack(c,g.turn));
+    if(!army.length)return;
+    const forced=army.some(c=>c.goaded);
+    const choices=[];
+    function exposed(line,defender,kill){
+      const used=new Set(line.filter(({a,f})=>f.dies||!has(a,'vigilance')).map(({a})=>a));
+      if(!used.size)return false;
+      const after={...me,life:me.life+line.reduce((n,x)=>n+x.f.gain,0),field:me.field.filter(x=>!used.has(x))};
+      return others.some(b=>{
+        if(b===defender&&kill)return false;
+        const dead=b===defender?new Set(line.flatMap(x=>x.f.killed)):null;
+        return incoming(dead?{...b,field:b.field.filter(x=>!dead.has(x.cid))}:b,after).lethal;
+      });
+    }
+    for(const b of others){
+      const team=army.filter(c=>(+c.power>0||c.goaded)&&(!c.goaded||b.k||!others.some(x=>x.k)));
+      // Try power and commander-first orders. Replan after each resolved event.
+      const ordered=team.slice().sort((a,d)=>strength(d)-strength(a));
+      const commands=ordered.slice().sort((a,d)=>Number(!!d.commander)-Number(!!a.commander));
+      const possible=team.reduce((sum,x)=>sum+strength(x),0)>=b.life||
+        team.some(x=>damageTo(x,b.k)+strength(x)>=21);
+      const orders=possible?[commands,ordered,ordered.slice().reverse()]:[];
+      const tried=new Set();
+      for(const group of orders){
+        const order=group.map(x=>x.token&&!x.commander?JSON.stringify([x.name,x.power,x.toughness,x.text,x.keywords]):x.cid).join('|');
+        if(tried.has(order))continue;
+        tried.add(order);
+        const result=forecast(group,b);
+        if(result.lethal&&!exposed(result.line,b,true)){
+          choices.push({a:group[0],b,score:10000+Math.min(500,b.threat)-result.line.length});
+          break;
+        }
+      }
+      // Identical tokens have equivalent tactical choices. Avoid repeating
+      // the defence projection for every copy in a large army.
+      const seen=new Set();
+      for(const a of team){
+        if(a.token&&!a.commander){
+          const key=JSON.stringify([a.power,a.toughness,a.text,a.keywords,a.goaded,a.yield]);
+          if(seen.has(key))continue;
+          seen.add(key);
+        }
+        if(forced&&!a.goaded)continue;
+        const f=defend(a,b);
+        if(!a.goaded&&(a.yield&&+a.power<2||exposed([{a,f}],b,false)))continue;
+        const trade=f.blocks.reduce((v,x)=>v+(f.killed.includes(x.cid)?value(x):0),0);
+        const score=Math.min(28,b.threat/6)+f.loss*5+f.gain*3+s.pressure*6+
+          (a.commander&&f.loss?damageTo(a,b.k):0)+trade-(f.dies?value(a)+30:0);
+        if(a.goaded||score>0&&(f.loss||trade||f.gain))choices.push({a,b,score});
+      }
+    }
+    if(!choices.length)return;
+    return choices.sort((x,y)=>y.score-x.score)[0];
+  }
+  function attack(i,s){
+    const choice=planAttack(i,s);
+    if(!choice)return;
+    const {a:c,b}=choice;
+    s.attacked.push(c.cid);if(!has(c,'vigilance'))c.tapped=true;
+    refresh(s);pod().queue.push({i,id:c.cid,attack:true,defender:b.k});
+    log(s.name+' attacks '+(b.k?'P'+(b.k+1):'you')+' with '+c.name);
+    return true;
   }
   function advance(){
     const p=pod();
@@ -521,5 +683,5 @@ const PracticeCPU=(()=>{
     }
     if(p.passing&&!p.queue.length)advance();
   }
-  return {mine,defend,boards,fight,preview,swing,special,swept,init,analyse,round,finish,resolve,react,refresh,leave,advance,payment,choose};
+  return {keepOpening,mine,defend,boards,fight,preview,swing,special,swept,init,analyse,round,finish,resolve,react,refresh,leave,advance,payment,choose};
 })();

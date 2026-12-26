@@ -61,10 +61,17 @@ window.Practice=(()=>{
   function review(i){
     const d=lookup(cfg.seats[i].id),items=profile(d,true);
     const missing=d?.list.filter(c=>!data[K(c)]?.type||cfg.cpu&&data[K(c)]?.costText==null).length;
+    const refs=cfg.cpu&&d?read('refs',{}):null;
+    const pending=refs?d.list.filter(c=>!refs[K(c)]?.type||refs[K(c)].costText==null):[];
+    const ignored=items.filter(c=>c.trigger==='skip');
     page(tag(i)+' · '+(d?.name||'Generic'),`
       ${act('setup','Back to setup','full')}
       <p>${items.filter(x=>x.trigger!=='skip').length} ${cfg.cpu?'playable cards':'recognised encounters'} · ${items.length} cards</p>
-      ${d?`<small>Tap a card to change its role or cost. Edits apply to future games with this deck. ${missing?missing+' cards lack full rules or cost data. Download card data online for better matches.':''}</small>
+      ${refs?`<p>Offline CPU data · ${items.length-pending.length} / ${items.length} saved</p>
+        <small>${pending.length?'Missing types or costs. Update online before travelling.':'Card types and costs saved on this device.'} Some abilities need manual resolution.</small>
+        ${pending.length?`<details><summary>Missing data (${pending.length})</summary><small>${esc(pending.map(c=>c.name).join(' · '))}</small></details>`:''}
+        ${ignored.length?`<details><summary>Skipped by CPU (${ignored.length})</summary><small>${esc(ignored.map(c=>c.name).join(' · '))}</small></details>`:''}`:''}
+      ${d?`<small>Tap a card to change its role or cost. Edits apply to future games with this deck. ${missing&&!cfg.cpu?missing+' cards lack full rules or cost data. Download card data online for better matches.':''}</small>
       ${act('load:'+i,'Update card data','full')}`:''}
       <div class="rows">${items.map((c,j)=>({c,j})).sort((a,b)=>Number(a.c.trigger==='skip')-Number(b.c.trigger==='skip')).map(({c,j})=>
         act('edit:'+i+':'+j,'<span>'+esc(c.name)+'<small>'+esc(c.kind)+' · '+c.mana+' mana</small></span>','deckrow')).join('')}</div>`);
@@ -267,7 +274,7 @@ window.Practice=(()=>{
           const seats=cfg.seats.slice(0,cfg.count);
           const invalid=seats.findIndex(s=>!lookup(s.id)||!profile(lookup(s.id),true).some(c=>c.land));
           if(invalid>=0)return toast(tag(invalid)+' needs a deck with recognised lands. Review and update card data.');
-          const missing=seats.some(s=>lookup(s.id).list.some(c=>data[K(c)]?.costText==null));
+          const missing=seats.some(s=>lookup(s.id).list.some(c=>!data[K(c)]?.type||data[K(c)]?.costText==null));
           if(missing)return ask('Limited CPU data','Some costs or card types are missing. Bots estimate mana and skip unknown cards. Use Review → Update card data online for better play.'+(saved()?' Starting replaces your practice save.':''),'vp:confirm','Play anyway');
         }
         if(saved())ask('New practice game?','Replace the previous Virtual Practice game? Other saves stay separate.','vp:confirm','Start');

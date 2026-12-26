@@ -93,3 +93,78 @@ for(const counter of [false,true]){
  E.resolve('resolve');assert.equal(y.field.some(c=>c.name==='Dragon'),!counter);
 }
 console.log('Combat trades, evasion, reanimation, tutoring, tokens, stolen cards, wipes and stack sequencing passed');
+
+// Fixed boards from the Stage 1 audit, independent of library order.
+const bear=unit('Bear',3,3);
+function battle(ours,theirs=[]){
+ const seats=[fixture(ours),fixture(theirs)],p=start(...seats);
+ ctx.g.turn=5;p.cursor=0;p.passing=true;p.phase='combat';
+ for(const [i,s] of seats.entries()){
+   s.attacked=[];s.field=s.cards.map(x=>({...x,op:i+1,born:1}));
+ }
+ return p;
+}
+for(const bracket of [2,3,4,5]){
+ const p=battle([bear,bear],[{...unit('Giant',10,10),tapped:true}]);
+ p.seats[0].bracket=bracket;p.seats[0].pressure=1;ctx.g.life=6;
+ C.advance();assert.equal(p.queue[0].defender,0);
+ E.resolve('auto');assert.equal(p.queue[0].defender,0);
+ E.resolve('auto');assert.equal(ctx.g.life,0);
+}
+{
+ const p=battle([bear],[{...bear,tapped:true}]);ctx.g.opponents[0]=3;
+ C.advance();assert(!p.seats[0].field[0].tapped);assert(!p.seats[0].attacked.length);
+}
+{
+ const p=battle([{...bear,text:'Vigilance'}],[{...bear,tapped:true}]);ctx.g.opponents[0]=3;
+ C.advance();assert.equal(p.queue[0].i,0);assert(!p.seats[0].field[0].tapped);
+}
+{
+ const p=battle([{...bear,goaded:true}],[{...bear,tapped:true}]);ctx.g.opponents[0]=3;
+ C.advance();assert.equal(p.queue[0].defender,2);
+}
+{
+ const p=battle([{...bear,commander:true}],[{...unit('Giant',10,10),tapped:true}]);
+ p.seats[0].dealt={0:{0:18}};C.advance();
+ assert.equal(p.queue[0].defender,0);E.resolve('auto');assert.equal(ctx.g.life,0);
+}
+{
+ const p=battle([unit('Valuable',8,8)]);
+ p.seats[0].damage=20;
+ assert.equal(C.defend({...unit('Snake',1,1,'Deathtouch'),commander:true},C.boards()[1]).loss,0);
+}
+{
+ const p=battle([card('Island'),card('Island'),card('Wastes')]),x=p.seats[0];
+ x.cards.push({...card('Sol Ring'),cid:3},{...card('Counterspell',{type:'Instant',costText:'{U}{U}'}),cid:4});
+ x.hand=[3,4];C.refresh(x);
+ const pick=C.choose(0);assert.equal(pick.c.cid,3);assert.equal(pick.pay.ids.join(), '2');
+ x.field[2].tapped=true;C.refresh(x);assert(C.payment(x,x.cards[4]));
+}
+{
+ const x=fixture([card('Island'),card('Island'),card('Wastes'),card('Wastes'),
+   card('Red',{type:'Creature',costText:'{R}',mv:1})]);
+ x.hand=[0,1,4];assert(!C.keepOpening(x));x.cards[1]=card('Mountain');x.cards[1].cid=1;
+ assert(C.keepOpening(x));x.hand=[0,4];assert(!C.keepOpening(x));
+}
+{
+ const p=battle([card('Plains')],[unit('Small flyer',2,2,'Flying'),unit('Wall',9,9,'Defender'),unit('Hidden',12,12,'Hexproof, defender')]);
+ ctx.g.opponents[0]=2;
+ const x=p.seats[0];x.cards.push({...card('Swords to Plowshares'),cid:1});x.hand=[1];x.pressure=1;
+ C.refresh(x);assert.equal(C.choose(0).aim.uid,0);
+}
+console.log('Combined lethal, defence, goad, vigilance, commander damage, mana, mulligans and urgent removal passed');
+{
+ const p=battle([bear,bear],[unit('Blocker',1,1)]);
+ ctx.g.life=40;ctx.g.opponents[1]=3;
+ C.advance();assert.equal(p.queue[0].defender,2);
+ E.resolve('auto');assert.equal(p.queue[0].defender,2);
+ E.resolve('auto');assert.equal(ctx.g.opponents[1],0);
+}
+{
+ const p=battle([bear,bear],[unit('Defender',10,10,'Defender')]);
+ ctx.g.life=6;
+ const x=p.seats[0];p.phase='main';x.cards.push({...card('Wrath of God'),cid:2});
+ x.field.push(...islands.slice(0,4).map((c,i)=>({...c,cid:i+3})));
+ x.hand=[2];C.refresh(x);C.advance();
+ assert(p.queue[0].attack);assert.equal(p.queue[0].defender,0);
+}

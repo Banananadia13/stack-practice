@@ -48,6 +48,7 @@ const {chromium}=require('playwright-core'),assert=require('node:assert/strict')
  assert.equal(await page.locator('#vpBar').count(),0);
  await click('home');await click('vp:new');
  await page.selectOption('#vpCPU','1');
+ await click('vp:review:0');assert((await page.locator('#sheet').innerText()).includes('Offline CPU data'));await click('vp:setup');
  await page.selectOption('#vpCount','1');
  await page.selectOption('#vpDeck0',ids[2]);
  await click('vp:start');await click('vp:confirm');await click('keep');

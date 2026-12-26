@@ -204,7 +204,7 @@ function importDeck(){
 let loading=new Set();
 async function resolveDeck(d,profile=false) {
   if((d.art===false&&!profile) || loading.has(d.id) || navigator.onLine===false)return;
-  const missing=[...new Map(d.list.filter(c=>!data[K(c)]||profile&&data[K(c)].costText==null).map(c=>[K(c),c])).values()];
+  const missing=[...new Map(d.list.filter(c=>!data[K(c)]||profile&&(!data[K(c)].type||data[K(c)].costText==null)).map(c=>[K(c),c])).values()];
   if(!missing.length)return;
   loading.add(d.id);
   const norm=n=>n.normalize('NFD').toLowerCase().split(' // ')[0].replace(/[^a-z0-9]/g,'');
