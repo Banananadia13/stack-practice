@@ -65,6 +65,22 @@ window.Practice=(()=>{
     const actions=c.rules?[describe(c.rules.ops),...c.rules.hooks.map(h=>h.on+' → '+describe(h.ops)),...c.rules.actions.map(a=>'activate → '+describe(a.ops)),...c.rules.static.map(a=>a.line)].filter(Boolean).join(' / '):'';
     return '<small>'+esc(label)+(actions?' · '+esc(actions):'')+'</small>';
   }
+  function identity(profile){
+    if(!profile)return '';
+    const [primary,secondary]=profile.plans;
+    return `<article><strong>Deck plan · ${esc(primary.name)}</strong>
+      <small>${esc(primary.goal)}</small>
+      <details><summary>${secondary?'Secondary · '+esc(secondary.name)+' · ':''}Why this plan?</summary>
+      ${secondary?'<p>'+esc(secondary.goal)+'</p>':''}
+      ${profile.plans.map(x=>x.examples.length?'<small>'+esc(x.name)+' · '+esc(x.examples.join(', '))+'</small>':'').join('')}
+      <p>Known nonlands by mana value</p>
+      <small>0–2 · ${profile.curve[0]} &nbsp; 3–5 · ${profile.curve[1]} &nbsp; 6+ · ${profile.curve[2]}</small>
+      <small>${profile.known} of ${profile.total} active cards have full type and cost data. ${profile.known<profile.total?'Provisional plan using the available data and known card names.':''}</small>
+      </details></article>`;
+  }
+  function goadInfo(c){
+    return [c.suspected?'Suspected · menace, cannot block':'',c.provoked?.length?'Goaded by '+c.provoked.map(k=>tag(k-1)).join(', '):''].filter(Boolean).join(' · ');
+  }
   function review(i){
     const d=lookup(cfg.seats[i].id),items=profile(d,true);
     const missing=d?.list.filter(c=>!data[K(c)]?.type||cfg.cpu&&data[K(c)]?.costText==null).length;
@@ -73,6 +89,7 @@ window.Practice=(()=>{
     const ignored=items.filter(c=>c.trigger==='skip');
     page(tag(i)+' · '+(d?.name||'Generic'),`
       ${act('setup','Back to setup','full')}
+      ${cfg.cpu&&d?identity(PracticeStrategy.infer(items)):''}
       <p>${items.filter(x=>x.trigger!=='skip').length} ${cfg.cpu?'playable cards':'recognised encounters'} · ${items.length} cards</p>
       ${refs?`<p>Offline CPU data · ${items.length-pending.length} / ${items.length} saved</p>
         <small>${pending.length?'Missing types or costs. Update online before travelling.':'Card types and costs saved on this device.'} Some abilities need manual resolution.</small>
@@ -88,7 +105,7 @@ window.Practice=(()=>{
     const d=lookup(cfg.seats[i].id),c=profile(d,true)[j];
     editing={d,i,c};
     page(c.name,`${cfg.cpu?support(c):''}<p class="rules">${esc(c.text||'No rules text saved.')}</p>
-      ${d?`<label>Encounter or trigger${select('Role',Object.entries({...E.categories,...(cfg.cpu?{...(c.rules?.ops.length?{rules:'Automatic effects'}:{}),tokens:'Create tokens',tutor:'Tutor',revive:'Reanimate',develop:'Permanent or land',ramp:'Ramp',draw:'Draw'}:{})}),c.trigger)}</label>
+      ${d?`<label>Encounter or trigger${select('Role',Object.entries({...E.categories,...(cfg.cpu?{...(c.goadMode?{goad:'Goad'}:{}),...(c.rules?.ops.length?{rules:'Automatic effects'}:{}),tokens:'Create tokens',tutor:'Tutor',revive:'Reanimate',develop:'Permanent or land',ramp:'Ramp',draw:'Draw'}:{})}),c.trigger)}</label>
       <label>Estimated mana<input type="number" id="vpMana" value="${c.mana}"></label>
       <div class="grid"><label>Power<input id="vpPower" value="${esc(c.power??'')}"></label><label>Toughness<input id="vpTough" value="${esc(c.toughness??'')}"></label></div>
       ${act('saveEdit','Save role','primary full')}${act('clearEdit','Restore automatic role','full')}`:''}
@@ -122,6 +139,7 @@ window.Practice=(()=>{
     const p=game();
     const limits=p.cfg.cpu?p.seats.flatMap((s,i)=>E.live(i)?s.field.flatMap(c=>(c.rules?.static||[]).filter(a=>a.kind==='limit').map(a=>c.name+' · '+a.line)):[]):[];
     page('Practice · Turn '+g.turn,`
+      ${p.cfg.cpu?g.board.filter(id=>goadInfo(g.cards[id])).map(id=>'<p>'+esc(entry(id).name)+' · '+esc(goadInfo(g.cards[id]))+'</p>').join(''):''}
       ${limits.map(l=>'<p>'+esc(l)+' Apply this restriction to your own plays.</p>').join('')}
       ${p.queue.length?act('event','Pending · '+esc(current().name),'vpAlert full'):''}
       ${p.seats.map((s,i)=>act('seat:'+i,tag(i)+' · '+esc(s.name)+' · '+g.opponents[i]+' life · '+s.field.length+' in play','full')).join('')}
@@ -157,6 +175,7 @@ window.Practice=(()=>{
   function seat(i){
     const s=game().seats[i];
     page(tag(i)+' · '+s.name,`<div class="line">${btn('lifeSet',g.opponents[i]+' life')}${act('damage:'+i,s.damage+'/21 commander')}${act('table','Table')}</div>
+      ${s.cpu?identity(s.identity):''}
       ${s.cpu?`<p>Strategic CPU · ${esc(s.strategy.join(' / ')||'Midrange')}</p>
       <small>${s.hand.length} in hand · ${s.field.filter(c=>c.land).length} lands · ${s.command.map(n=>esc(s.cards[n].name)+' in command (+'+2*(s.casts[n]||0)+')').join(', ')}</small>
       ${s.cards.some(c=>c.partial)?'<small>Partial card data · update via Review before your next game.</small>':''}`:''}
@@ -165,6 +184,7 @@ window.Practice=(()=>{
       <div class="grid">${act('library:'+i,'Library · '+E.library(i).length)}${act('grave:'+i,'Graveyard · '+s.spent.length)}</div>
       ${s.field.map(c=>`<article><strong>${esc(c.name)} ${c.creature?esc((c.power??'?')+'/'+(c.toughness??'?')):''}</strong>
       <small>${c.creature?[c.tapped?'Tapped':'Untapped',c.goaded?'Goaded':s.cpu?'Creature':c.blockerOnly?'Blocker':'Attacker'].join(' · '):s.cpu?esc(c.type||c.kind)+(c.tapped?' · Tapped':' · Untapped'):'Ongoing effect'}</small>
+      ${s.cpu&&goadInfo(c)?'<small>'+esc(goadInfo(c))+'</small>':''}
       ${s.cpu&&c.plus?'<small>+1/+1 counters × '+c.plus+'</small>':''}
       ${s.cpu&&c.bonus?'<small>Ongoing boost +'+c.bonus.power+'/+'+c.bonus.toughness+'</small>':''}
       ${s.cpu&&c.rules?.static.length?'<small>Ongoing · '+esc(c.rules.static.map(a=>a.line).join(' '))+'</small>':''}
@@ -203,7 +223,7 @@ window.Practice=(()=>{
     }
     const rows=g.board.filter(n=>cpu.preview(i,n)).map(n=>{
       const a=cpu.mine(n);
-      return act('vs:'+i+':'+n,esc(a.name)+' · '+esc(a.power)+'/'+esc(a.toughness),'full');
+      return act('vs:'+i+':'+n,esc(a.name)+(a.provoked?.length?' · Goaded':'')+' · '+esc(a.power)+'/'+esc(a.toughness),'full');
     });
     page('Attack '+s.name,`<small>Choose one attacker at a time. Check summoning sickness and unusual abilities yourself. The CPU chooses up to two blockers per attacker.</small>
       ${rows.join('')||'<p>No available attackers.</p>'}${act('seat:'+i,'Back','full')}`);
@@ -222,6 +242,7 @@ window.Practice=(()=>{
     if(role==='revive')return p.seats[e.i].spent.includes(e.aim?.uid)?'Resolve returns the selected creature to the CPU battlefield.':'Target has left the graveyard.';
     if(role==='tutor')return 'The CPU searches and shuffles its library on resolution.';
     if(role==='tokens')return 'Resolve creates the tokens.';
+    if(c.goadMode)return 'Resolve applies goad until this opponent’s next turn. Check Practice for affected creatures.';
     if(c.perm&&c.rules?.hooks.length)return 'Resolve places this card and runs its listed triggers automatically. Apply remaining text manually.';
     if(c.trigger==='rules')return 'Resolve applies the listed effects automatically. Choose Handled manually if you already applied them.';
     if(e.aim?.who)return 'Resolve removes the targeted CPU permanent.'+(['Swords to Plowshares',"Nature's Claim",'Beast Within','Generous Gift','Pongify','Rapid Hybridization'].includes(c.name)?' Life gain or replacement tokens apply automatically.':' Apply other effects manually.');
@@ -235,6 +256,7 @@ window.Practice=(()=>{
     page(e.activate?'Activated ability':e.equip?'Equip':e.attack?'Incoming attack':c.kind,`<small>${tag(e.i)} · ${esc(s.name)} · Turn ${g.turn}${s.cpu&&p.passing?' · '+(PracticeCPU.phaseNames[p.phase]||''):''}</small>
       <article>${/^https:\/\/cards\.scryfall\.io\//.test(art)?'<img src="'+esc(art)+'" alt="">':''}
       <h2>${esc(c.name)}</h2>${s.cpu&&!e.attack?support(c):''}
+      ${e.suspect?'<p>Suspected · '+esc(e.suspect)+'. All suspected creatures are goaded.</p>':''}
       ${attacker?`<p>${esc(attacker.power??'?')}/${esc(attacker.toughness??'?')} attacking ${e.defender?esc(p.seats[e.defender-1].name):'you'}</p>`:''}
       ${e.target?'<p>Target · '+esc(e.target)+'</p>':''}
       <p class="rules">${esc(e.activate?.line||c.text)}</p></article>

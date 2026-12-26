@@ -154,6 +154,7 @@ const PracticeRules=(()=>{
     const p=c.rules;
     if(!p)return labels[2];
     if(c.trigger==='skip')return labels[3];
+    if(c.goadMode)return labels[1];
     if(c.overridden||p.complex||p.static.some(x=>x.kind==='limit')||p.ops.some(x=>x.op==='burn'&&/any target/i.test(c.text)))return labels[1];
     if(!p.manual.length&&(c.perm||p.ops.length)&&!p.ops.some(x=>x.op==='borrow'))return labels[0];
     if(['Lightning Greaves','Swiftfoot Boots','Elemental Bond',"Garruk's Uprising",'Tribute to the World Tree','Bojuka Bog'].includes(c.name))return labels[1];

@@ -49,6 +49,9 @@ const {chromium}=require('playwright-core'),assert=require('node:assert/strict')
  await click('home');await click('vp:new');
  await page.selectOption('#vpCPU','1');
  await click('vp:review:0');assert((await page.locator('#sheet').innerText()).includes('Offline CPU data'));
+ assert((await page.locator('#sheet').innerText()).includes('Deck plan'));
+ await page.locator('#sheet summary').filter({hasText:'Why this plan?'}).click();
+ assert((await page.locator('#sheet').innerText()).includes('Known nonlands'));
  await page.locator('#sheet summary').filter({hasText:'CPU support by card'}).click();
  assert((await page.locator('#sheet').innerText()).includes('Fully automated'));
  await click('vp:setup');
@@ -62,6 +65,8 @@ const {chromium}=require('playwright-core'),assert=require('node:assert/strict')
  assert.equal(await page.evaluate(()=>JSON.stringify(g.practice)),before);
  await page.evaluate(()=>closePanel());
  await click('vp:seat:0');assert((await page.locator('#sheet').innerText()).includes('Strategic CPU'));
+ assert((await page.locator('#sheet').innerText()).includes('Deck plan'));
+ console.log('Offline deck identity, explanation and saved strategy passed');
  await page.evaluate(()=>{
    closePanel();
    const p=g.practice,s=p.seats[0];

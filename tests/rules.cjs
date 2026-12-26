@@ -1,6 +1,6 @@
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
 const ctx=vm.createContext({Table:require('../engine'),StackCombat:require('../combat-rules'),K:c=>c.name,autoDraw:true});
-vm.runInContext(['practice-cards','practice-engine','practice-rules','practice-cpu'].map(f=>fs.readFileSync(__dirname+'/../'+f+'.js','utf8')).join('\n')+';this.C=PracticeCPU;this.R=PracticeRules;this.E=PracticeEngine',ctx);
+vm.runInContext(['practice-cards','practice-engine','practice-rules','practice-strategy','practice-cpu'].map(f=>fs.readFileSync(__dirname+'/../'+f+'.js','utf8')).join('\n')+';this.C=PracticeCPU;this.R=PracticeRules;this.E=PracticeEngine',ctx);
 const {C,R,E}=ctx;
 function card(name,text='',type='Sorcery',extra={}){
  const r={type,text,mv:1,costText:'{1}',...extra};

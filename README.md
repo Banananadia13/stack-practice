@@ -130,3 +130,13 @@ The local interpreter handles fixed draws, discards, scry, surveil, mill, life, 
 Recognised triggers run automatically and appear in Recent actions. They use simplified timing, including cast triggers at confirmation, and have a cascade limit. Activated abilities are proposed in main phases, once per source per turn, with a maximum of twelve proposals per CPU turn. Resolve applies the effect, Countered spends costs, Not applicable refunds them. Supported static modifiers recalculate stats and keywords and reduce generic costs. Limits on spells apply to CPU seats and display a reminder for the human.
 
 This is a bounded rules subset. Complex conditions, optional costs, targets outside supported zones, simultaneous choices, arbitrary replacement effects and full priority remain manual. Run node tests/rules.cjs for focused offline scenarios.
+
+### Deck identity (v31, roadmap stage 4)
+
+Open Virtual Practice → Strategic CPU → Review → Why this plan? to see the primary strategy, optional secondary plan, supporting cards and mana curve. The same plan appears under each CPU opponent. Start a new game to compile the current list. Existing saves keep their previous strategy.
+
+The profile uses card names, available rules text, both commanders, curve and theme density. Familiar commanders supply initial hints when card data is incomplete. The deck title has no effect. This is a heuristic and missing metadata can change the classification. Combo describes priorities for tutors and selection. Automatic combo execution is a later milestone.
+
+Strategies adjust play scores, mana reserves, tutor targets, discard priorities, attacks and removal. The planner still checks for lethal, available mana and immediate threats. Saved decks can use simple goad spells and Nelly's suspect and goad trigger. Goad tracks its source until that opponent's next turn. Practice lists affected player creatures. The player declares their own attacks. Nelly's combat draw is approximated once per attacking turn in the sequential combat model. Unusual combat steps and manual combat changes may require correction.
+
+Run node tests/strategy.cjs for the starter profiles, unfamiliar imports, comparable decisions and goad cases.
